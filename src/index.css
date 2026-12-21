@@ -1,0 +1,73 @@
+@import 'tailwindcss';
+
+/* MotoLedger colour system: Ice Blue 60% · Ocean Blue 30% · Aqua Green 10% */
+@theme {
+  --font-sans: 'Inter Tight Variable', system-ui, sans-serif;
+  --font-brand: 'Figtree Variable', 'Inter Tight Variable', system-ui, sans-serif;
+
+  --color-ice: #e9f3fd;
+  --color-ice-deep: #deecf9;
+  --color-card: #f4f9fe;
+  --color-band: #e8f1fb;
+  --color-line: #d5e3f1;
+  --color-field: #c3d5e8;
+
+  --color-ink: #060d26;
+  --color-navy: #0d1b45;
+  --color-slate: #3f5475;
+
+  --color-ocean: #062836;
+  --color-ocean-2: #014562;
+  --color-ocean-3: #16527a;
+  --color-sky: #49b6fb;
+  --color-sky-soft: #c4e4ff;
+  --color-sky-ink: #0a4fd0;
+
+  --color-aqua: #2fd3a0;
+  --color-aqua-bright: #10e4ab;
+  --color-aqua-soft: #b4f7d8;
+  --color-aqua-pale: #def8ec;
+  --color-aqua-ink: #04794f;
+  --color-amber-soft: #ffe9bd;
+  --color-danger: #d32030;
+
+  --shadow-card: 0 1px 2px rgb(255 255 255 / 0.9) inset, 0 3px 10px rgb(70 130 190 / 0.16);
+  --shadow-soft: 0 2px 6px rgb(70 130 190 / 0.16);
+}
+
+/* The approved screens are drawn 1586px wide. Scaling the root size keeps the same proportions on any desktop. */
+html { font-size: 16px; -webkit-text-size-adjust: 100%; }
+@media (min-width: 1024px) { html { font-size: clamp(11.5px, 1.009vw, 21px); } }
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: #e4f0fb;
+  letter-spacing: -0.012em;
+  -webkit-font-smoothing: antialiased;
+}
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--color-aqua); outline-offset: 2px; }
+
+@utility page-bg { background: linear-gradient(180deg, #e4f0fc 0%, #eaf4fe 45%, #dfedf9 100%); }
+@utility btn-green { background: linear-gradient(180deg, #04bd87 0%, #01926a 100%); }
+@utility pill-aqua { background: linear-gradient(90deg, #0ff0b4 0%, #12e2a8 100%); }
+@utility card-dark { background: linear-gradient(160deg, #02506f 0%, #013c57 100%); }
+@utility logo-mask { mask: url('/assets/logo-mark.png') center / contain no-repeat; -webkit-mask: url('/assets/logo-mark.png') center / contain no-repeat; }
+@utility thin-scroll { scrollbar-width: thin; scrollbar-color: #b5cbe0 transparent; }
+
+@keyframes ml-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+@utility pop-in { animation: ml-in 0.14s ease-out; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+#print-root { display: none; }
+@media print {
+  @page { margin: 12mm; }
+  html { font-size: 14px; }
+  body { background: #fff; }
+  body > *:not(#print-root) { display: none !important; }
+  #print-root { display: block; }
+  #print-root * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
