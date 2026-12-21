@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useCallback, useEffect, useState, type React
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { configured, rpc, supabase } from '@/lib/supabase';
 import { AppProvider, prefetchAll, queryClient, type Profile } from '@/lib/data';
-import Layout, { Loading } from '@/components/Layout';
+import Layout, { Splash } from '@/components/Layout';
 import { AskProvider } from '@/components/shared';
 import { Button } from '@/components/ui';
 import Login, { Home, ResetPassword, type Seat } from '@/pages/Login';
@@ -75,7 +75,7 @@ export default function App() {
   }, []);
 
   if (!configured) return <p className="p-10">MotoLedger is not connected. Copy .env.example to .env and add your Supabase URL and publishable key.</p>;
-  if (checking) return <div className="page-bg min-h-dvh"><Loading /></div>;
+  if (checking) return <Splash />;
   return (
     <Guard>
       <Routes>
@@ -83,7 +83,7 @@ export default function App() {
         <Route path="/login" element={session ? <Navigate to="/dashboard" replace /> : <Login signIn={signIn} />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         {session ? (
-          <Route element={<AppProvider key={session.profile.id} session={session}><AskProvider><Suspense fallback={<div className="page-bg min-h-dvh"><Loading /></div>}><Layout onSignOut={() => void supabase.auth.signOut()} /></Suspense></AskProvider></AppProvider>}>
+          <Route element={<AppProvider key={session.profile.id} session={session}><AskProvider><Suspense fallback={<Splash />}><Layout onSignOut={() => void supabase.auth.signOut()} /></Suspense></AskProvider></AppProvider>}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/bikes" element={<Inventory />} />
             <Route path="/bikes/:id" element={<BikeDetails />} />

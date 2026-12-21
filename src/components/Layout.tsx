@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Bell, ChartNoAxesColumn, ChevronDown, Coins, House, KeyRound, LoaderCircle, LogOut, MapPin, Menu as MenuIcon, Motorbike, ReceiptText, Search, Settings, ShoppingCart, Tag, UserRound, UsersRound, Wrench, X } from 'lucide-react';
+import { ArrowLeftRight, Bell, ChartNoAxesColumn, ChevronDown, Coins, House, KeyRound, LogOut, MapPin, Menu as MenuIcon, Motorbike, ReceiptText, Search, Settings, ShoppingCart, Tag, UserRound, UsersRound, Wrench, X } from 'lucide-react';
 import { Menu, MenuItem, Popover } from './ui';
 import { Avatar, BikeThumb, bikeMatches, Logo, matches, ScopeSelect, useDebounced } from './shared';
 import { rpc, supabase } from '@/lib/supabase';
@@ -114,7 +114,26 @@ const Bells = () => {
   );
 };
 
-export const Loading = () => <div className="grid min-h-[50vh] place-items-center"><LoaderCircle className="size-8 animate-spin text-aqua-ink" aria-label="Loading" /></div>;
+/** Full-screen loader for start-up and sign-in. */
+export const Splash = () => (
+  <div className="page-bg grid min-h-dvh place-items-center" role="status" aria-label="Loading">
+    <div className="flex flex-col items-center gap-5">
+      <div className="load-ride"><Logo dark className="text-[1.15rem]" /></div>
+      <div className="load-bar" />
+      <p className="text-sm font-medium text-slate">Loading your records…</p>
+    </div>
+  </div>
+);
+
+/** Shimmering outline of a page while its records load. */
+export const Loading = () => (
+  <div className="space-y-4" role="status" aria-label="Loading">
+    <div className="skeleton h-9 w-64 max-w-full" />
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-24" />)}</div>
+    <div className="grid gap-3 lg:grid-cols-3"><div className="skeleton h-64 lg:col-span-2" /><div className="skeleton h-64" /></div>
+    <div className="space-y-2 rounded-xl bg-white/60 p-3">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="skeleton h-10" style={{ opacity: 1 - i * 0.15 }} />)}</div>
+  </div>
+);
 
 export default function Layout({ onSignOut }: { onSignOut: () => void }) {
   const { profile, isOwner } = useApp();

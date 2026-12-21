@@ -9,7 +9,15 @@
     <title>MotoLedger</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100dvh;display:grid;place-items:center;background:linear-gradient(135deg,#d8ebfb,#e4f1fd,#dcedfb);font-family:system-ui,sans-serif">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:18px">
+          <div style="font-size:30px;font-weight:700;color:#014562;letter-spacing:-0.5px">Moto<span style="color:#12905f">Ledger</span></div>
+          <div style="position:relative;overflow:hidden;height:4px;width:176px;border-radius:9px;background:#d3e6f3"><div style="position:absolute;inset:0;width:45%;border-radius:9px;background:#12b886;animation:b 1.1s ease-in-out infinite"></div></div>
+        </div>
+        <style>@keyframes b{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}</style>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
