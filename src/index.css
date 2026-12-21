@@ -37,7 +37,7 @@
 
 /* The approved screens are drawn 1586px wide. Scaling the root size keeps the same proportions on any desktop. */
 html { font-size: 16px; -webkit-text-size-adjust: 100%; }
-@media (min-width: 1024px) { html { font-size: clamp(11.5px, 1.009vw, 21px); } }
+@media (min-width: 1024px) { html { font-size: clamp(11.5px, 1.009vw, 15px); } }
 
 body {
   margin: 0;
