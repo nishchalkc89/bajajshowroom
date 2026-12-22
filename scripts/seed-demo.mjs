@@ -99,8 +99,9 @@ export async function seedDemo(db) {
       await O('ml_set_bike_status', { cycle_id: r.cycle_id, status: 'ready_for_sale' });
       const soldAgo = reg === 'Ra 10 Pa 3344' ? 7 : Math.max(0, Math.round(ago - between(8, 42)));
       const by = Math.floor(rnd() * BUYERS.length);
-      const part = soldAgo < 40 && rnd() < 0.3;
-      await O('ml_record_sale', { cycle_id: r.cycle_id, price: target, discount: rnd() < 0.2 ? 1000 : 0, sale_costs: rnd() < 0.3 ? 1500 : 0, sale_date: iso(soldAgo), method: pick(['Cash', 'Bank']), received: part ? round(target * 0.6) : null, due_date: part ? iso(Math.round(between(-25, 6))) : null, buyer: { name: BUYERS[by], phone: phone(40 + by), address: 'Dang, Nepal' } });
+      const part = soldAgo < 40 && rnd() < 0.3 || reg === 'Ra 10 Pa 3344';
+      const emi = part && (reg === 'Ra 10 Pa 3344' || rnd() < 0.5);
+      await O('ml_record_sale', { cycle_id: r.cycle_id, price: target, discount: rnd() < 0.2 ? 1000 : 0, sale_costs: rnd() < 0.3 ? 1500 : 0, sale_date: iso(soldAgo), method: pick(['Cash', 'Bank']), received: part ? round(target * (emi ? 0.3 : 0.6)) : null, due_date: part && !emi ? iso(Math.min(soldAgo, Math.round(between(-25, 6)))) : null, emi: part && emi ? { count: 4, every: 'month', start: iso(Math.min(soldAgo, soldAgo - 30)) } : null, buyer: { name: BUYERS[by], phone: phone(40 + by), address: 'Dang, Nepal' } });
       await db.query(`update public.inventory_cycles set sold_at = $2::date + time '13:00' where id = $1`, [r.cycle_id, iso(soldAgo)]);
       cycles.push({ ...r, b, sold: true });
       continue;

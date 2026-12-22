@@ -2,7 +2,9 @@ import { forwardRef, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Archive, ArchiveRestore, ArrowLeftRight, CircleCheck, ClipboardCheck, Eye, MoreVertical, PackageCheck, Pencil, Printer, ReceiptText, ScrollText, Tag, Warehouse, Wrench } from 'lucide-react';
 import { Button, Dialog, Input, Menu, MenuItem, Select, Textarea } from './ui';
-import { asMoney, DatePicker, Field, Logo, MoneyInput, NextDue, Pick, ReceiptInput, useAsk } from './shared';
+import { asMoney, blankEmi, DatePicker, EmiFields, Field, Logo, MoneyInput, NextDue, Pick, ReceiptInput, useAsk, type EmiForm } from './shared';
+import { cn } from '@/lib/utils';
+import { emiPlan, type Plan } from '@/lib/dues';
 import { toast } from 'sonner';
 import { bikeName, live, METHODS, useAction, useApp, useBranches, useRows, type Bike, type BikeExpense, type Branch, type Payment } from '@/lib/data';
 import { date, npr, num, parseMoney, sum, today } from '@/lib/format';
@@ -15,7 +17,7 @@ export const DOC_KINDS = [['bluebook', 'Bluebook (Ownership)'], ['seller_id', 'S
 export const options = (a: readonly string[]) => a.map((v) => ({ value: v, label: v }));
 
 // ---------------------------------------------------------------- printable papers
-export type InvoiceData = { no: string; branch?: Branch; buyer: string; contact: string; address?: string | null; date: string; bike?: Pick<Bike, 'brand' | 'model' | 'registration_no' | 'engine_no' | 'chassis_no'>; price: number; discount: number; received: number; method?: string; due?: string | null };
+export type InvoiceData = { no: string; branch?: Branch; buyer: string; contact: string; address?: string | null; date: string; bike?: Pick<Bike, 'brand' | 'model' | 'registration_no' | 'engine_no' | 'chassis_no'>; price: number; discount: number; received: number; method?: string; due?: string | null; emi?: Plan | null };
 const Lines = ({ rows }: { rows: [string, ReactNode][] }) => <dl className="space-y-1 text-[0.94rem]">{rows.map(([k, v]) => <div key={k} className="flex"><dt className="w-21 shrink-0">{k}</dt><span className="w-4 shrink-0">:</span><dd className="min-w-0 break-words text-navy">{v || '—'}</dd></div>)}</dl>;
 const Band = ({ label, value, tone }: { label: string; value: string; tone: string }) => <div className={`mt-1.5 flex justify-between gap-3 rounded-md px-5 py-2.5 text-[1.04rem] font-bold ${tone}`}><span>{label}</span><span>{value}</span></div>;
 const PaperHead = ({ kind, no, branch }: { kind: string; no: string; branch?: Branch }) => {
@@ -49,6 +51,7 @@ export const Invoice = forwardRef<HTMLDivElement, { d: InvoiceData; children?: R
       {d.discount > 0 && <div className="flex justify-between border-b border-line px-3 py-2 text-[0.95rem]"><span className="pl-10">Discount</span><span>- {num(d.discount)}</span></div>}
       <div className="pt-1.5"><Band label="Total Amount" value={npr(total)} tone="bg-[#dcebfb]" /><Band label="Amount Received" value={npr(d.received)} tone="bg-[#d3f8e6]" />{total - d.received > 0 && <Band label="Balance Due" value={npr(total - d.received)} tone="bg-[#fff0d6]" />}</div>
       {(d.method || (total - d.received > 0 && d.due)) && <div className="flex flex-wrap justify-between gap-x-4 px-1 pt-2 text-[0.9rem] text-navy">{d.method && <span>Paid by: <b>{d.method}</b></span>}{total - d.received > 0 && d.due && <span>Next payment date: <b>{date(d.due)}</b></span>}</div>}
+      {d.emi && total - d.received > 0 && <div className="mt-2 rounded-md border border-line px-3 py-2 text-[0.88rem]"><b>Installments (EMI):</b> {d.emi.rows.map((r) => `${date(r.date)} – ${num(r.amount)}`).join(' · ')}</div>}
       {s?.invoice_note && <p className="pt-3 text-center text-[0.86rem] text-slate">{s.invoice_note}</p>}
       {children}
     </div>
@@ -61,7 +64,7 @@ export const useInvoice = (saleId: number | null | undefined): InvoiceData | nul
   const buyer = useRows('people').find((p) => p.id === sale?.buyer_id);
   const paid = sum(live(useRows('sale_payments')).filter((p) => p.sale_id === saleId), (p) => p.amount);
   const branch = useRows('branches').find((b) => b.id === sale?.branch_id);
-  return sale ? { no: sale.invoice_no, branch, buyer: buyer?.name || '', contact: buyer?.phone || '', address: buyer?.address, date: sale.sale_date, bike, price: sale.price, discount: sale.discount, received: paid, method: sale.payment_method, due: sale.due_date } : null;
+  return sale ? { no: sale.invoice_no, branch, buyer: buyer?.name || '', contact: buyer?.phone || '', address: buyer?.address, date: sale.sale_date, bike, price: sale.price, discount: sale.discount, received: paid, method: sale.payment_method, due: sale.due_date, emi: emiPlan(sale, paid) } : null;
 };
 const PaperDialog = ({ title, onClose, children, paper }: { title: string; onClose: () => void; children: ReactNode; paper: React.RefObject<HTMLDivElement | null> }) => (
   <Dialog open onClose={onClose} title={title}>
@@ -127,9 +130,9 @@ export function ExpenseDialog({ bike, expense, onClose }: { bike: Bike; expense?
   );
 }
 
-export function PaymentDialog({ title, left, fn, target, due, onClose }: { title: string; left: number; fn: 'ml_add_purchase_payment' | 'ml_add_sale_payment' | 'ml_add_general_payment'; target: Record<string, number>; due?: string | null; onClose: () => void }) {
-  const [f, setF] = useState({ amount: asMoney(left), method: 'Cash', paid_on: today(), note: '', due_date: due ?? '' });
-  const still = fn !== 'ml_add_general_payment' ? left - parseMoney(f.amount) : 0;
+export function PaymentDialog({ title, left, fn, target, due, emi, amount, onClose }: { title: string; left: number; fn: 'ml_add_purchase_payment' | 'ml_add_sale_payment' | 'ml_add_general_payment'; target: Record<string, number>; due?: string | null; emi?: boolean; amount?: number; onClose: () => void }) {
+  const [f, setF] = useState({ amount: asMoney(amount ?? left), method: 'Cash', paid_on: today(), note: '', due_date: due ?? '' });
+  const still = fn !== 'ml_add_general_payment' && !emi ? left - parseMoney(f.amount) : 0;
   const [act, busy] = useAction();
   return (
     <Dialog open onClose={onClose} title={title} sub={`Outstanding: ${npr(left)}${due ? ` · next payment date ${date(due)}` : ''}`}>
@@ -139,9 +142,56 @@ export function PaymentDialog({ title, left, fn, target, due, onClose }: { title
           <Pick label="Payment Method" required><Select value={f.method} onChange={(method) => setF({ ...f, method })} options={options(METHODS)} /></Pick>
           <Pick label="Payment Date" required><DatePicker value={f.paid_on} onChange={(paid_on) => setF({ ...f, paid_on })} /></Pick>
           <Field label="Note" optional><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+          {emi && left - parseMoney(f.amount) > 0 && <p className="rounded-lg bg-[#eef7ff] px-3 py-2 text-[0.93rem] text-ocean-2 sm:col-span-2">This sale is on EMI: the next installment date follows the plan. {npr(left - parseMoney(f.amount))} will be left.</p>}
           <NextDue className="sm:col-span-2" left={still} from={f.paid_on} who={fn === 'ml_add_sale_payment' ? 'received' : 'paid'} value={f.due_date} onChange={(due_date) => setF({ ...f, due_date })} />
         </div>
         <Actions onClose={onClose} busy={busy} label="Record payment" />
+      </form>
+    </Dialog>
+  );
+}
+
+/** The installments of an EMI plan: date, amount, what was paid and what is still open. */
+export const Schedule = ({ plan, compact }: { plan: Plan; compact?: boolean }) => (
+  <div>
+    <p className="mb-1.5 text-[0.93rem] text-navy"><b>EMI:</b> {plan.count} {plan.every === 'week' ? 'weekly' : 'monthly'} installments of {npr(plan.each)} · <b>{plan.paidCount} paid, {plan.left} left</b> · cleared on {date(plan.last)}</p>
+    <div className={cn('thin-scroll overflow-x-auto', compact && 'max-h-64 overflow-y-auto')}>
+      <table className="w-full min-w-[26rem] text-[0.92rem]">
+        <thead><tr className="bg-[#dbe8f4] text-left [&>th]:px-2.5 [&>th]:py-1.5"><th>#</th><th>Due date</th><th className="text-right">Amount</th><th className="text-right">Paid</th><th className="text-right">Left</th><th>Status</th></tr></thead>
+        <tbody>{plan.rows.map((r) => (
+          <tr key={r.no} className={cn('border-b border-line [&>td]:px-2.5 [&>td]:py-1.5', r === plan.next && 'bg-[#fff7e8]')}>
+            <td>{r.no}</td><td className="whitespace-nowrap">{date(r.date)}</td><td className="text-right">{num(r.amount)}</td><td className="text-right">{num(r.paid)}</td><td className="text-right font-semibold">{num(r.amount - r.paid)}</td>
+            <td><span className={cn('rounded px-2 py-0.5 text-[0.82rem] font-bold', r.status === 'paid' ? 'bg-[#d3f8e6] text-[#0b5238]' : r.status === 'late' ? 'bg-[#fde2e2] text-danger' : r.status === 'part' ? 'bg-[#fff0d6] text-[#8a5200]' : 'bg-[#e6eef7] text-navy')}>{r.status === 'paid' ? 'Paid' : r.status === 'late' ? 'Overdue' : r.status === 'part' ? 'Part paid' : 'Upcoming'}</span></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  </div>
+);
+
+/** A sale's payment plan: one date for the balance, or installments (EMI). */
+export function PlanDialog({ bike, left, onClose }: { bike: Bike; left: number; onClose: () => void }) {
+  const has = Boolean(bike.emi_count);
+  const [mode, setMode] = useState<'emi' | 'one'>(has ? 'emi' : 'one');
+  const [emi, setEmi] = useState<EmiForm>(blankEmi());
+  const [due, setDue] = useState(has ? '' : bike.sale_due_date ?? '');
+  const [act, busy] = useAction();
+  const save = async () => {
+    if (mode === 'emi') {
+      if (!emi.start) return void toast.error('Choose the first installment date.');
+      if (await act('ml_set_emi', { sale_id: bike.sale_id, ...emi }, 'EMI plan saved')) onClose();
+    } else {
+      if (!due) return void toast.error('Choose the next payment date.');
+      if (await act(has ? 'ml_set_emi' : 'ml_set_due_date', { sale_id: bike.sale_id, count: null, due_date: due }, 'Next payment date saved')) onClose();
+    }
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Payment plan · ${bike.invoice_no}`} sub={`Still due: ${npr(left)}${has ? ` · now ${bike.emi_count} ${bike.emi_every === 'week' ? 'weekly' : 'monthly'} installments` : bike.sale_due_date ? ` · next payment ${date(bike.sale_due_date)}` : ''}`}>
+      <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <div className="mb-3 flex gap-2">{([['one', 'One date for the balance'], ['emi', 'Installments (EMI)']] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)} className={cn('flex-1 rounded-lg border px-3 py-2 text-[0.95rem] font-semibold', mode === k ? 'border-[#12905f] bg-[#12905f] text-white' : 'border-line bg-white')}>{t}</button>)}</div>
+        {mode === 'emi' ? <EmiFields left={left} value={emi} onChange={setEmi} /> : <NextDue left={left} who="received" value={due} onChange={setDue} />}
+        {mode === 'emi' && has && <p className="mt-2 text-[0.88rem] text-slate">Saving makes a new plan for the {npr(left)} still due. Payments already received stay as they are.</p>}
+        <Actions onClose={onClose} busy={busy} label="Save plan" />
       </form>
     </Dialog>
   );

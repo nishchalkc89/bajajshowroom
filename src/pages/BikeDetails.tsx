@@ -3,11 +3,12 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, CalendarClock, Check, ChartNoAxesColumnIncreasing, ChevronLeft, ChevronRight, Coins, CreditCard, Expand, FileText, History, Layers, LayoutGrid, LoaderCircle, MapPin, MoreHorizontal, Motorbike, Package, Pencil, Percent, Phone, Plus, Printer, Tag, Trash2, TrendingUp, Wrench, Calendar } from 'lucide-react';
 import { Button, Dialog, Select } from '@/components/ui';
 import { Badge, Card, Chip, DueNote, Empty, PageHead, Panel, PayChip, Segmented, StatusChip, Table, useAsk, type Tone } from '@/components/shared';
-import { BikeMenu, CONDITIONS, DOC_KINDS, DueDateDialog, EditBikeDialog, ExpenseDialog, InvoiceDialog, PaymentDialog, useVoid, VoucherDialog } from '@/components/records';
+import { BikeMenu, CONDITIONS, DOC_KINDS, DueDateDialog, EditBikeDialog, PlanDialog, Schedule, ExpenseDialog, InvoiceDialog, PaymentDialog, useVoid, VoucherDialog } from '@/components/records';
 import { bikeName, live, STATUS, useAction, useApp, useAudit, useBranches, useRows, type Bike, type BikeExpense, type Payment } from '@/lib/data';
 import { IMAGES, IMAGES_PDF, openFile, pickFiles, uploadFile, useFileUrl } from '@/lib/files';
 import { date, dateTime, money, npr, num, pct, shortDay, sum } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { emiPlan } from '@/lib/dues';
 
 const Rows = ({ rows, wide }: { rows: [string, ReactNode][]; wide?: boolean }) => <dl>{rows.map(([k, v]) => <div key={k} className={cn('flex items-center border-b border-line py-[0.43rem] last:border-0', wide ? 'text-[1.04rem]' : 'text-[0.97rem]')}><dt className={cn('w-[46%] shrink-0', wide ? 'font-semibold' : 'font-medium')}>{k}</dt><dd className="min-w-0 break-words">{v || '—'}</dd></div>)}</dl>;
 
@@ -100,6 +101,7 @@ function Details({ bike, others }: { bike: Bike; others: Bike[] }) {
   const papers = docs.filter((d) => d.kind !== 'photo');
   const paidOut = useRows('purchase_payments').filter((p) => p.purchase_id === bike.purchase_id);
   const paidIn = useRows('sale_payments').filter((p) => p.sale_id === bike.sale_id && bike.sale_id);
+  const plan = bike.sale_id ? emiPlan(bike, sum(paidIn.filter((p) => !p.voided_at), (p) => p.amount)) : null;
   const prices = useRows('price_history').filter((h) => h.cycle_id === bike.id).sort((a, b) => b.changed_at.localeCompare(a.changed_at));
   const audit = useAudit(bike.id);
 
@@ -170,7 +172,7 @@ function Details({ bike, others }: { bike: Bike; others: Bike[] }) {
       {tab === 'payments' && (
         <div className="mb-4 grid gap-4 lg:grid-cols-2">
           <Panel icon={<CreditCard />} title="Paid to Seller" action={boughtHere && <span className="flex gap-2"><Button size="sm" variant="line" onClick={() => setDialog('voucher')}><Printer className="size-4" /> Voucher</Button>{owed > 0 && <><Button size="sm" variant="line" onClick={() => setDialog('due-out')}><CalendarClock className="size-4" /> Date</Button><Button size="sm" onClick={() => setDialog('pay')}><Plus className="size-4" /> Add Payment</Button></>}</span>}>{boughtHere ? <><Payments rows={paidOut} kind="purchase_payments" names={names} /><p className="mt-2 rounded-lg bg-aqua-pale py-2 text-center font-bold">Total Paid: {npr(bike.seller_paid)} &nbsp;|&nbsp; Remaining: {npr(owed)}<DueNote left={owed} on={bike.purchase_due_date} className="mt-0.5 text-center" /></p></> : <Empty>Seller payments are kept by {name(bike.purchase_branch_id)} branch.</Empty>}</Panel>
-          <Panel icon={<CreditCard />} title="Received from Buyer" note={buyer && `· ${buyer.name}`} action={bike.sale_id && Number(bike.final_price) > collected && <span className="flex gap-2"><Button size="sm" variant="line" onClick={() => setDialog('due-in')}><CalendarClock className="size-4" /> Date</Button><Button size="sm" onClick={() => setDialog('collect')}><Plus className="size-4" /> Add Payment</Button></span>}>{bike.sale_id ? <><Payments rows={paidIn} kind="sale_payments" names={names} /><p className="mt-2 rounded-lg bg-aqua-pale py-2 text-center font-bold">Received: {npr(collected)} &nbsp;|&nbsp; Outstanding: {npr(Number(bike.final_price) - collected)}<DueNote left={Number(bike.final_price) - collected} on={bike.sale_due_date} className="mt-0.5 text-center" /></p></> : <Empty>This motorcycle is not sold yet.</Empty>}</Panel>
+          <Panel icon={<CreditCard />} title="Received from Buyer" note={buyer && `· ${buyer.name}`} action={bike.sale_id && Number(bike.final_price) > collected && <span className="flex gap-2"><Button size="sm" variant="line" onClick={() => setDialog('due-in')}><CalendarClock className="size-4" /> Plan / EMI</Button><Button size="sm" onClick={() => setDialog('collect')}><Plus className="size-4" /> Add Payment</Button></span>}>{bike.sale_id ? <><Payments rows={paidIn} kind="sale_payments" names={names} /><p className="mt-2 rounded-lg bg-aqua-pale py-2 text-center font-bold">Received: {npr(collected)} &nbsp;|&nbsp; Outstanding: {npr(Number(bike.final_price) - collected)}<DueNote left={Number(bike.final_price) - collected} on={bike.sale_due_date} className="mt-0.5 text-center" /></p>{plan && <div className="mt-3"><Schedule plan={plan} /></div>}</> : <Empty>This motorcycle is not sold yet.</Empty>}</Panel>
         </div>
       )}
       {tab === 'documents' && (
@@ -201,9 +203,9 @@ function Details({ bike, others }: { bike: Bike; others: Bike[] }) {
       {dialog === 'edit' && <EditBikeDialog bike={bike} onClose={() => setDialog(null)} />}
       {(dialog === 'expense' || editing) && <ExpenseDialog key={editing?.id} bike={bike} expense={editing || undefined} onClose={() => { setDialog(null); setEditing(null); }} />}
       {dialog === 'pay' && <PaymentDialog title="Pay seller" left={owed} due={bike.purchase_due_date} fn="ml_add_purchase_payment" target={{ purchase_id: bike.purchase_id! }} onClose={() => setDialog(null)} />}
-      {dialog === 'collect' && <PaymentDialog title="Receive payment" left={Number(bike.final_price) - collected} due={bike.sale_due_date} fn="ml_add_sale_payment" target={{ sale_id: bike.sale_id! }} onClose={() => setDialog(null)} />}
+      {dialog === 'collect' && <PaymentDialog title="Receive payment" left={Number(bike.final_price) - collected} due={bike.sale_due_date} emi={Boolean(bike.emi_count)} amount={plan?.next ? plan.next.amount - plan.next.paid : undefined} fn="ml_add_sale_payment" target={{ sale_id: bike.sale_id! }} onClose={() => setDialog(null)} />}
       {dialog === 'due-out' && <DueDateDialog title="Next payment to the seller" left={owed} due={bike.purchase_due_date} target={{ purchase_id: bike.purchase_id! }} onClose={() => setDialog(null)} />}
-      {dialog === 'due-in' && <DueDateDialog title="Next payment from the buyer" left={Number(bike.final_price) - collected} due={bike.sale_due_date} target={{ sale_id: bike.sale_id! }} onClose={() => setDialog(null)} />}
+      {dialog === 'due-in' && <PlanDialog bike={bike} left={Number(bike.final_price) - collected} onClose={() => setDialog(null)} />}
       {dialog === 'invoice' && bike.sale_id && <InvoiceDialog saleId={bike.sale_id} onClose={() => setDialog(null)} />}
       {dialog === 'voucher' && <VoucherDialog bike={bike} onClose={() => setDialog(null)} />}
     </>

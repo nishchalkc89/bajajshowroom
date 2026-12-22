@@ -5,6 +5,7 @@ import { Button, Dialog, fieldBox, Input, Menu, MenuItem, Popover, Select, Texta
 import { cn } from '@/lib/utils';
 import { date, initials, isoDay, npr, today } from '@/lib/format';
 import { makePeriod, periodName, periodRange, PERIODS, type Period } from '@/lib/period';
+import { emiPlan } from '@/lib/dues';
 import { bikeName, dueTone, STATUS, useApp, useBranches, type Bike, type Status } from '@/lib/data';
 import { IMAGES_PDF, openFile, pickFiles, uploadFile, useFileUrl } from '@/lib/files';
 import { runExport, type Sheet } from '@/lib/export';
@@ -112,6 +113,27 @@ export const NextDue = ({ left, value, onChange, from, who = 'paid', className }
           <button key={n} type="button" onClick={() => onChange(plusDays(start, n))} className={cn('rounded-full border px-3 py-1 text-[0.88rem] font-semibold', value === plusDays(start, n) ? 'border-[#12905f] bg-[#12905f] text-white' : 'border-[#e5c48a] bg-white text-[#8a5200] hover:bg-[#fff0d6]')}>{t}</button>
         ))}
       </div>
+    </div>
+  );
+};
+
+export type EmiForm = { count: string; every: 'month' | 'week'; start: string };
+export const blankEmi = (): EmiForm => ({ count: '3', every: 'month', start: '' });
+/** Number of installments, how often and the first date, with the schedule they make. */
+export const EmiFields = ({ left, value, onChange, from, className }: { left: number; value: EmiForm; onChange: (v: EmiForm) => void; from?: string; className?: string }) => {
+  const start = from || today();
+  const plan = value.start && Number(value.count) >= 2 ? emiPlan({ emi_count: Number(value.count), emi_every: value.every, emi_start: value.start, emi_total: left, emi_paid_before: 0 }, 0) : null;
+  return (
+    <div className={cn('rounded-lg border border-[#b9dcf7] bg-[#eef7ff] px-3 py-2.5', className)}>
+      <p className="mb-2 text-[0.95rem] font-semibold text-ocean-2">{npr(left)} in installments (EMI) <span className="text-danger">*</span></p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select aria-label="Number of installments" className="w-40 bg-white" value={value.count} onChange={(count) => onChange({ ...value, count })} options={[2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 18, 24, 36].map((n) => ({ value: String(n), label: `${n} installments` }))} />
+        <Select aria-label="How often" className="w-32 bg-white" value={value.every} onChange={(every) => onChange({ ...value, every: every as 'month' })} options={[{ value: 'month', label: 'Monthly' }, { value: 'week', label: 'Weekly' }]} />
+        <span className="text-[0.92rem] text-navy">first on</span>
+        <DatePicker future label="First installment date" className="w-44 bg-white" value={value.start} onChange={(d) => onChange({ ...value, start: d })} />
+        {([[7, '1 week'], [30, '1 month']] as const).map(([n, t]) => <button key={n} type="button" onClick={() => onChange({ ...value, start: plusDays(start, n) })} className="rounded-full border border-[#9cc9ee] bg-white px-3 py-1 text-[0.86rem] font-semibold text-ocean-2 hover:bg-[#e2f0fc]">{t}</button>)}
+      </div>
+      {plan && <p className="mt-2 text-[0.92rem] text-navy"><b>{plan.count} × {npr(plan.each)}</b>{plan.rows[plan.count - 1].amount !== plan.each && ` (last one ${npr(plan.rows[plan.count - 1].amount)})`} {plan.every === 'week' ? 'every week' : 'every month'} · first on <b>{date(plan.rows[0].date)}</b> · cleared on <b>{date(plan.last)}</b></p>}
     </div>
   );
 };

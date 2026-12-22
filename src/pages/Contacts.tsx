@@ -5,7 +5,8 @@ import { Archive, ArchiveRestore, ArrowRight, Boxes, Coins, Download, Eye, FileT
 import { Button, Checkbox, Dialog, Input, Menu, MenuItem, Textarea } from '@/components/ui';
 import { AddButton, Avatar, BranchChip, BranchSelect, Chip, Empty, Field, Grid, matches, PageHead, Pager, Panel, Pick, ScopeSelect, SearchBox, Segmented, Stat, Table, useDefaultBranch, usePaged } from '@/components/shared';
 import { Donut, Dot, MonthBars } from '@/components/charts';
-import { DOC_KINDS } from '@/components/records';
+import { DOC_KINDS, Schedule } from '@/components/records';
+import { late as isLate, useDues } from '@/lib/dues';
 import { bikeName, live, useAction, useBranches, useRows, type Bike, type Person } from '@/lib/data';
 import { openFile, pickFiles } from '@/lib/files';
 import { lastMonths } from '@/lib/period';
@@ -79,11 +80,12 @@ export default function Contacts() {
   const [tab, setTab] = useState<'sellers' | 'buyers' | 'archived'>((params.get('tab') as 'sellers') || 'sellers');
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<number | null>(Number(params.get('id')) || null);
-  const [inner, setInner] = useState('history');
+  const [inner, setInner] = useState(params.get('inner') || 'history');
+  const dues = useDues();
   const [full, setFull] = useState(false);
   const [dialog, setDialog] = useState<'add' | 'edit' | 'import' | null>(null);
   const [act] = useAction();
-  useEffect(() => { const id = Number(params.get('id')); if (id) { setPicked(id); setTab((params.get('tab') as 'sellers') || 'sellers'); setParams({}, { replace: true }); } }, [params, setParams]);
+  useEffect(() => { const id = Number(params.get('id')); if (id) { setPicked(id); setTab((params.get('tab') as 'sellers') || 'sellers'); setInner(params.get('inner') || 'history'); setParams({}, { replace: true }); } }, [params, setParams]);
 
   const active = all.filter((p) => !p.archived_at);
   const sellers = active.filter((p) => p.is_seller);
@@ -104,6 +106,7 @@ export default function Contacts() {
   const soldHere = bikes.filter((b) => b.sale_id && inScope(b.sale_branch_id));
   const trend = lastMonths(6).map((m) => ({ label: monthName(m), full: `${monthName(m)} ${m.slice(0, 4)}`, value: buying ? sum(soldHere.filter((b) => b.sale_date!.startsWith(m)), (b) => b.final_price) : sum(boughtHere.filter((b) => b.purchase_date.startsWith(m)), (b) => b.purchase_price) }));
   const parts = sellers.length + buyers.length;
+  const owing = person ? dues.filter((d) => d.who?.id === person.id) : [];
 
   return (
     <>
@@ -140,13 +143,20 @@ export default function Contacts() {
             <>
               <div className="mb-3 flex items-start gap-5 px-3"><Avatar name={initials(person.name).split('').join(' ')} className="size-[4.4rem] text-[1.7rem]" /><div className="space-y-1 text-[0.97rem]"><p className="flex flex-wrap items-center gap-3"><b className="text-[1.28rem]">{person.name}</b>{person.is_seller && <Chip tone="mint">Seller</Chip>}{person.is_buyer && <Chip tone="blue">Buyer</Chip>}</p><p className="flex items-center gap-3"><Phone className="size-[1.15rem]" /><a href={`tel:${person.phone}`}>{person.phone}</a></p><p className="flex items-center gap-3"><MapPin className="size-[1.15rem]" />{person.address || 'No address'}</p><p className="flex items-center gap-3"><IdCard className="size-[1.15rem]" />Citizenship No.: {person.citizenship_no || '—'}</p></div></div>
               <div className="mb-4 grid gap-2 sm:grid-cols-[0.85fr_1fr_1fr]"><Mini icon={<Motorbike />} value={mine.length} label={asBuyer ? 'Bikes Bought' : 'Bikes Supplied'} tone="bg-[#d3f8e6]" /><Mini icon={<Coins />} value={npr(value)} label={asBuyer ? 'Total Sales' : 'Total Purchase'} tone="bg-[#dcebfb]" /><Mini icon={<IndianRupee />} value={npr(mine.length ? Math.round(value / mine.length) : 0)} label="Avg. Price per Bike" tone="bg-[#e6f1fb]" /></div>
-              <Segmented className="mb-2 shadow-none" value={inner} onChange={setInner} tabs={[{ key: 'history', label: `${asBuyer ? 'Sales' : 'Purchase'} History (${mine.length})` }, { key: 'payments', label: 'Payments' }, { key: 'documents', label: 'Documents' }, { key: 'notes', label: 'Notes' }]} />
+              <Segmented className="mb-2 shadow-none" value={inner} onChange={setInner} tabs={[{ key: 'history', label: `${asBuyer ? 'Sales' : 'Purchase'} History (${mine.length})` }, { key: 'payments', label: 'Payments' }, { key: 'dues', label: `Dues & EMI${owing.length ? ` (${owing.length})` : ''}` }, { key: 'documents', label: 'Documents' }, { key: 'notes', label: 'Notes' }]} />
               {inner === 'history' && <>
                 <Table min="32rem" head={<><th>#</th><th>Bike (Reg. No.)</th><th>{asBuyer ? 'Sale' : 'Purchase'} Date</th><th className="text-right!">{asBuyer ? 'Final' : 'Purchase'} Price (NPR)</th><th className="text-center!">Branch</th></>}>{(full ? mine : mine.slice(0, 5)).map((b, i) => <tr key={b.id}><td className="font-bold">{i + 1}</td><td><Link to={`/bikes/${b.id}`} className="block leading-tight hover:underline"><b className="font-semibold">{bikeName(b)}</b><span className="block">({b.registration_no})</span></Link></td><td className="whitespace-nowrap">{date(asBuyer ? b.sale_date : b.purchase_date)}</td><td className="pr-6! text-right font-bold">{num(asBuyer ? b.final_price : b.purchase_price)}</td><td className="text-center"><BranchChip id={asBuyer ? b.sale_branch_id : b.purchase_branch_id} /></td></tr>)}{!mine.length && <Empty span={5}>No bikes yet.</Empty>}</Table>
                 {mine.length > 5 && <div className="mt-4 text-right"><Button variant="white" onClick={() => setFull(!full)}>{full ? 'Show fewer' : `View All ${asBuyer ? 'Sales' : 'Purchase'} History`} <ArrowRight className="size-5" /></Button></div>}
               </>}
               {inner === 'payments' && <Table dense min="26rem" head={<><th>Date</th><th>Amount (NPR)</th><th>Method</th><th>Note</th></>}>{[...pays].sort((a, b) => b.paid_on.localeCompare(a.paid_on)).map((x) => <tr key={x.id}><td>{date(x.paid_on)}</td><td className="font-bold">{num(x.amount)}</td><td>{x.method}</td><td>{x.note || '—'}</td></tr>)}{!pays.length ? <Empty span={4}>No payments yet.</Empty> : <tr className="bg-aqua-pale font-bold"><td>Balance</td><td colSpan={3}>{npr(value - sum(pays, (x) => x.amount))} {asBuyer ? 'to collect' : 'to pay'}</td></tr>}</Table>}
               {inner === 'documents' && (files.length ? files.map((d) => <button key={d.id} type="button" onClick={() => openFile(d.path)} className="flex w-full items-center gap-3 border-b border-line px-2 py-2.5 text-left last:border-0 hover:underline"><FileText className="size-5 text-ocean-3" /><span className="flex-1 truncate">{d.name}</span><Chip tone="blue">{DOC_KINDS.find((k) => k[0] === d.kind)?.[1]}</Chip></button>) : <Empty>No documents. Files are added on each motorcycle.</Empty>)}
+              {inner === 'dues' && (owing.length ? <div className="space-y-3 py-1">{owing.map((d) => (
+                <div key={d.key} className="rounded-lg border border-line bg-white p-3">
+                  <div className="mb-2 flex flex-wrap items-start justify-between gap-2"><div><b>{d.title}</b><span className="block text-[0.86rem] text-slate">{d.ref}{d.bike && ` · ${d.bike.registration_no}`} · {d.kind === 'buyer' ? 'owes you' : 'you owe'}</span></div><Link to={d.link} className="text-[0.88rem] font-semibold text-ocean-3 hover:underline">Open bike →</Link></div>
+                  <div className="mb-2 grid grid-cols-3 gap-2 text-center text-[0.9rem]"><span className="rounded bg-[#dcebfb] py-1">Total<b className="block">{npr(d.total)}</b></span><span className="rounded bg-[#d3f8e6] py-1">Paid<b className="block">{npr(d.paid)}</b></span><span className="rounded bg-[#fff0d6] py-1">Remaining<b className="block">{npr(d.left)}</b></span></div>
+                  {d.plan ? <Schedule plan={d.plan} compact /> : <p className="text-[0.93rem]">{d.next ? <>Next payment <b className={cn(isLate(d) && 'text-danger')}>{npr(d.nextAmount)} on {date(d.next)}{isLate(d) && ' (overdue)'}</b></> : 'No date set for the next payment.'}</p>}
+                </div>
+              ))}<Link to="/dues" className="inline-block text-[0.9rem] font-semibold text-ocean-3 hover:underline">All dues →</Link></div> : <p className="p-3 text-slate">Nothing is owed {asBuyer ? 'by this buyer' : 'to this seller'}.</p>)}
               {inner === 'notes' && <p className="min-h-24 p-3 whitespace-pre-wrap">{person.note || <span className="text-slate">No notes. Use Edit to add one.</span>}</p>}
             </>
           )}

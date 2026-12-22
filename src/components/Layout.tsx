@@ -1,18 +1,19 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Bell, ChartNoAxesColumn, ChevronDown, Coins, House, KeyRound, LogOut, MapPin, Menu as MenuIcon, Motorbike, ReceiptText, Search, Settings, ShoppingCart, Tag, UserRound, UsersRound, Wrench, X } from 'lucide-react';
+import { ArrowLeftRight, Bell, HandCoins, ChartNoAxesColumn, ChevronDown, Coins, House, KeyRound, LogOut, MapPin, Menu as MenuIcon, Motorbike, ReceiptText, Search, Settings, ShoppingCart, Tag, UserRound, UsersRound, Wrench, X } from 'lucide-react';
 import { Menu, MenuItem, Popover } from './ui';
 import { Avatar, BikeThumb, bikeMatches, Logo, matches, ScopeSelect, useDebounced } from './shared';
 import { rpc, supabase } from '@/lib/supabase';
 import { bikeName, STATUS, useApp, useBranches, useRows, type Notice } from '@/lib/data';
 import { ago } from '@/lib/format';
+import { dueSummary, late as isLate, useDues } from '@/lib/dues';
 import { cn } from '@/lib/utils';
 import { PasswordDialog, ProfileDialog } from './account';
 
 const NAV = [
   ['/dashboard', 'Dashboard', House], ['/bikes', 'Bikes / Inventory', Motorbike], ['/purchases', 'Purchases', ShoppingCart], ['/repairs', 'Repair & Expenses', Wrench],
-  ['/prices', 'Price Management', Tag], ['/sales', 'Sales & Billing', ReceiptText], ['/contacts', 'Sellers & Buyers', UsersRound], ['/transfers', 'Branch Transfers', ArrowLeftRight],
+  ['/prices', 'Price Management', Tag], ['/sales', 'Sales & Billing', ReceiptText], ['/dues', 'Dues & EMI', HandCoins], ['/contacts', 'Sellers & Buyers', UsersRound], ['/transfers', 'Branch Transfers', ArrowLeftRight],
   ['/general-expenses', 'General Expenses', Coins], ['/reports', 'Reports & Analytics', ChartNoAxesColumn], ['/branches', 'Branches', MapPin], ['/settings', 'Users & Settings', Settings],
 ] as const;
 
@@ -34,7 +35,7 @@ const Sidebar = ({ open, onClose }: { open: boolean; onClose: () => void }) => (
   </>
 );
 
-type Hit = { key: string; to: string; title: string; sub: string; photo?: string | null; bike?: boolean };
+type Hit = { key: string; to: string; title: string; sub: string; photo?: string | null; bike?: boolean; owes?: string; late?: boolean };
 const GlobalSearch = ({ className }: { className?: string }) => {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -44,16 +45,17 @@ const GlobalSearch = ({ className }: { className?: string }) => {
   const go = useNavigate();
   const bikes = useRows('bike_overview');
   const people = useRows('people');
+  const dues = useDues();
   const { name, inScope } = useBranches();
   const hits = useMemo<Hit[]>(() => {
     if (term.length < 2) return [];
     const ids = new Set(people.filter((p) => matches(term, p.name, p.phone, p.citizenship_no)).map((p) => p.id));
     return [
       ...bikes.filter((b) => inScope(b.branch_id) && (bikeMatches(b, term) || matches(term, b.invoice_no, b.voucher_no) || (b.seller_id && ids.has(b.seller_id)) || (b.buyer_id && ids.has(b.buyer_id)))).slice(-8).reverse().map((b) => ({ key: `b${b.id}`, to: `/bikes/${b.id}`, title: bikeName(b), sub: `${b.registration_no} · ${b.stock_id} · ${STATUS[b.status]} · ${name(b.branch_id)}`, photo: b.photo_path, bike: true })),
-      ...people.filter((p) => ids.has(p.id) && inScope(p.branch_id)).slice(0, 5).map((p) => ({ key: `p${p.id}`, to: `/contacts?tab=${p.is_seller ? 'sellers' : 'buyers'}&id=${p.id}`, title: p.name, sub: `${p.is_seller ? 'Seller' : 'Buyer'} · ${p.phone} · ${name(p.branch_id)}` })),
+      ...people.filter((p) => ids.has(p.id) && inScope(p.branch_id)).slice(0, 5).map((p) => { const mine = dues.filter((d) => d.who?.id === p.id); const buyer = mine.some((d) => d.kind === 'buyer') || (!p.is_seller && p.is_buyer); return { key: `p${p.id}`, to: `/contacts?tab=${buyer ? 'buyers' : 'sellers'}&id=${p.id}${mine.length ? '&inner=dues' : ''}`, title: p.name, sub: `${p.is_seller ? 'Seller' : 'Buyer'} · ${p.phone} · ${name(p.branch_id)}`, owes: dueSummary(mine.filter((d) => d.kind === (buyer ? 'buyer' : 'seller'))), late: mine.some(isLate) }; }),
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [term, bikes, people]);
+  }, [term, bikes, people, dues]);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && ref.current?.offsetParent) { e.preventDefault(); ref.current.focus(); ref.current.select(); }
@@ -77,7 +79,7 @@ const GlobalSearch = ({ className }: { className?: string }) => {
           {hits.map((h, i) => (
             <button key={h.key} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => choose(h)} onMouseEnter={() => setAt(i)} className={cn('flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left', i === at && 'bg-aqua-pale')}>
               {h.bike ? <BikeThumb path={h.photo} className="h-9 w-14" /> : <span className="grid h-9 w-14 place-items-center"><UserRound className="size-5 text-ocean-3" /></span>}
-              <span className="min-w-0"><b className="block truncate font-semibold">{h.title}</b><span className="block truncate text-[0.88rem] text-slate">{h.sub}</span></span>
+              <span className="min-w-0"><b className="block truncate font-semibold">{h.title}</b><span className="block truncate text-[0.88rem] text-slate">{h.sub}</span>{h.owes && <span className={cn('block truncate text-[0.86rem] font-semibold', h.late ? 'text-danger' : 'text-[#b26a00]')}>{h.owes}</span>}</span>
             </button>
           ))}
           {!hits.length && <p className="p-5 text-center text-slate">Nothing found for “{term}”.</p>}

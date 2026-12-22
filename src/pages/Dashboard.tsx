@@ -71,8 +71,8 @@ export default function Dashboard() {
       {(fromBuyers.late + fromBuyers.soon + toSellers.late + toSellers.soon > 0) && (
         <div role="status" className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-[#f3d39b] bg-[#fff7e8] px-4 py-2.5 text-[0.95rem]">
           <span className="flex items-center gap-2 font-bold text-[#8a5200]"><BellRing className="size-5" /> Payments to follow up</span>
-          {fromBuyers.late + fromBuyers.soon > 0 && <Link to="/sales?due=1" className="hover:underline">From buyers: {fromBuyers.late > 0 && <b className="text-danger">{fromBuyers.late} overdue ({npr(fromBuyers.lateSum)})</b>}{fromBuyers.late > 0 && fromBuyers.soon > 0 && ', '}{fromBuyers.soon > 0 && <b className="text-[#b26a00]">{fromBuyers.soon} due within 3 days ({npr(fromBuyers.soonSum)})</b>} →</Link>}
-          {toSellers.late + toSellers.soon > 0 && <Link to="/purchases?due=1" className="hover:underline">To sellers: {toSellers.late > 0 && <b className="text-danger">{toSellers.late} overdue ({npr(toSellers.lateSum)})</b>}{toSellers.late > 0 && toSellers.soon > 0 && ', '}{toSellers.soon > 0 && <b className="text-[#b26a00]">{toSellers.soon} due within 3 days ({npr(toSellers.soonSum)})</b>} →</Link>}
+          {fromBuyers.late + fromBuyers.soon > 0 && <Link to="/dues?tab=buyer" className="hover:underline">From buyers: {fromBuyers.late > 0 && <b className="text-danger">{fromBuyers.late} overdue ({npr(fromBuyers.lateSum)})</b>}{fromBuyers.late > 0 && fromBuyers.soon > 0 && ', '}{fromBuyers.soon > 0 && <b className="text-[#b26a00]">{fromBuyers.soon} due within 3 days ({npr(fromBuyers.soonSum)})</b>} →</Link>}
+          {toSellers.late + toSellers.soon > 0 && <Link to="/dues?tab=seller" className="hover:underline">To sellers: {toSellers.late > 0 && <b className="text-danger">{toSellers.late} overdue ({npr(toSellers.lateSum)})</b>}{toSellers.late > 0 && toSellers.soon > 0 && ', '}{toSellers.soon > 0 && <b className="text-[#b26a00]">{toSellers.soon} due within 3 days ({npr(toSellers.soonSum)})</b>} →</Link>}
         </div>
       )}
       <Grid cols="sm:grid-cols-2 lg:grid-cols-4" className="mb-3.5">

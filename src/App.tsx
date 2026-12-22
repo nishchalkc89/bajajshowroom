@@ -16,6 +16,7 @@ const Repairs = lazy(() => import('@/pages/Repairs'));
 const Prices = lazy(() => import('@/pages/Prices'));
 const Sales = lazy(() => import('@/pages/Sales'));
 const Contacts = lazy(() => import('@/pages/Contacts'));
+const Dues = lazy(() => import('@/pages/Dues'));
 const Transfers = lazy(() => import('@/pages/Transfers'));
 const GeneralExpenses = lazy(() => import('@/pages/GeneralExpenses'));
 const Reports = lazy(() => import('@/pages/Reports'));
@@ -93,6 +94,7 @@ export default function App() {
             <Route path="/prices" element={<Prices />} />
             <Route path="/sales" element={<Sales />} />
             <Route path="/contacts" element={<Contacts />} />
+            <Route path="/dues" element={<Dues />} />
             <Route path="/transfers" element={<Transfers />} />
             <Route path="/general-expenses" element={<GeneralExpenses />} />
             <Route path="/reports" element={<Reports />} />

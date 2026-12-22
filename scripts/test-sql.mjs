@@ -197,5 +197,36 @@ ok((await select(db, tu, 'bike_overview')).length === 0, 'a deactivated user see
 await refuses('a deactivated user can do nothing', () => T('ml_save_draft', { branch_id: 2, data: {} }), '42501');
 await refuses('a branch holding bikes cannot be closed', () => O('ml_save_branch', { id: 1, code: 'GH', name: 'Ghorahi', active: false }), /Move or sell/);
 
+// --- EMI: 1,20,000 sale, 30,000 down, the rest in 3 monthly installments
+{
+  const add = (d, months) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCMonth(x.getUTCMonth() + months); return x.toISOString().slice(0, 10); };
+  const e = await O('ml_register_purchase', buy({ branch_id: 1, price: 80000, payments: [{ amount: 80000, paid_on: days(-9) }], due_date: null, seller: { name: 'Emi Seller', phone: '9800000777' }, bike: { brand: 'Bajaj', model: 'Platina', registration_no: 'Lu 88 Pa 8888' } }));
+  await O('ml_set_bike_status', { cycle_id: e.cycle_id, status: 'ready_for_sale' });
+  await refuses('an EMI needs at least 2 installments', () => O('ml_record_sale', { cycle_id: e.cycle_id, price: 120000, received: 30000, emi: { count: 1, every: 'month', start: days(30) }, buyer: { name: 'Emi Buyer', phone: '9800000888' } }), /between 2 and 60/);
+  const es = await O('ml_record_sale', { cycle_id: e.cycle_id, price: 120000, received: 30000, emi: { count: 3, every: 'month', start: days(30) }, buyer: { name: 'Emi Buyer', phone: '9800000888' } });
+  const sale = async () => (await select(db, owner, 'sales')).find((x) => x.id === es.id);
+  let s = await sale();
+  ok(s.emi_count === 3 && s.emi_total === 90000 && s.emi_paid_before === 30000 && s.due_date === days(30), 'an EMI sale saves 3 installments of the 90,000 left, first one due', JSON.stringify([s.emi_count, s.emi_total, s.due_date]));
+  await O('ml_add_sale_payment', { sale_id: es.id, amount: 30000 });
+  ok((await sale()).due_date === add(days(30), 1), 'paying the first installment moves the next date one month on (no date needed)', (await sale()).due_date);
+  await O('ml_add_sale_payment', { sale_id: es.id, amount: 10000 });
+  ok((await sale()).due_date === add(days(30), 1), 'a part of an installment keeps that installment due');
+  const pid = (await select(db, owner, 'sale_payments')).filter((x) => x.sale_id === es.id).pop().id;
+  await O('ml_void', { kind: 'sale_payments', id: pid, reason: 'test' });
+  await O('ml_add_sale_payment', { sale_id: es.id, amount: 30000 });
+  ok((await sale()).due_date === add(days(30), 2), 'after the second installment the third is next', (await sale()).due_date);
+  await refuses('a single date cannot be set on an EMI sale', () => O('ml_set_due_date', { sale_id: es.id, due_date: days(3) }), /EMI plan/);
+  await O('ml_set_emi', { sale_id: es.id, count: 2, every: 'week', start: days(7) });
+  s = await sale();
+  ok(s.emi_count === 2 && s.emi_total === 30000 && s.emi_every === 'week' && s.due_date === days(7), 'the plan can be redone for what is left (30,000 in 2 weeks)');
+  await refuses('removing a plan needs a date for the balance', () => O('ml_set_emi', { sale_id: es.id, count: null }), /next payment date/);
+  await O('ml_set_emi', { sale_id: es.id, count: null, due_date: days(10) });
+  s = await sale();
+  ok(s.emi_count === null && s.due_date === days(10), 'the plan can be taken off, leaving one date');
+  await O('ml_set_emi', { sale_id: es.id, count: 2, every: 'month', start: days(5) });
+  await O('ml_add_sale_payment', { sale_id: es.id, amount: 30000 });
+  ok((await sale()).due_date === null, 'paying everything clears the next date');
+}
+
 console.log(`\n${count - failed} of ${count} checks passed`);
 process.exit(failed ? 1 : 0);
