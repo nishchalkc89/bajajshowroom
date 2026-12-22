@@ -89,6 +89,7 @@ export async function seedDemo(db) {
       branch_id: b, price, purchase_date: iso(ago), method: pick(['Cash', 'Cash', 'Bank', 'eSewa']), expected_price: target,
       seller: { name: first ? 'Ramesh Thapa' : s, phone: phone(SELLERS.indexOf(first ? 'Ramesh Thapa' : s)), address: pick(['Tulsipur, Dang', 'Ghorahi, Dang', 'Lamahi, Dang']), citizenship_no: '12-01-74-00000' },
       bike: { brand, model, cc, registration_no: reg, engine_no: first ? 'DXXLCA67890' : `DEMOENG${10000 + i}`, chassis_no: first ? 'MD2A36FY0LCA12345' : `DEMOCHS${200000 + i}`, year: first ? 2020 : 2016 + Math.floor(rnd() * 9), color, odometer: round(between(8000, 52000), 100), condition: status === 'under_repair' ? 'average' : 'good', note: first ? 'Bike is in good condition and ready for sale.' : '' },
+      due_date: iso(-Math.round(between(3, 20))),
       payments: first ? [{ amount: 50000, paid_on: iso(ago), method: 'Cash', note: 'Initial advance' }] : ago < 30 && rnd() < 0.5 ? [{ amount: round(price * 0.6), paid_on: iso(ago), method: 'Cash', note: 'Advance' }] : [{ amount: price, paid_on: iso(ago), method: 'Cash' }],
       documents: await docs(b, i, files),
     });
@@ -99,7 +100,7 @@ export async function seedDemo(db) {
       const soldAgo = reg === 'Ra 10 Pa 3344' ? 7 : Math.max(0, Math.round(ago - between(8, 42)));
       const by = Math.floor(rnd() * BUYERS.length);
       const part = soldAgo < 40 && rnd() < 0.3;
-      await O('ml_record_sale', { cycle_id: r.cycle_id, price: target, discount: rnd() < 0.2 ? 1000 : 0, sale_costs: rnd() < 0.3 ? 1500 : 0, sale_date: iso(soldAgo), method: pick(['Cash', 'Bank']), received: part ? round(target * 0.6) : target - 1000 > 0 && !part ? null : null, buyer: { name: BUYERS[by], phone: phone(40 + by), address: 'Dang, Nepal' } });
+      await O('ml_record_sale', { cycle_id: r.cycle_id, price: target, discount: rnd() < 0.2 ? 1000 : 0, sale_costs: rnd() < 0.3 ? 1500 : 0, sale_date: iso(soldAgo), method: pick(['Cash', 'Bank']), received: part ? round(target * 0.6) : null, due_date: part ? iso(Math.round(between(-25, 6))) : null, buyer: { name: BUYERS[by], phone: phone(40 + by), address: 'Dang, Nepal' } });
       await db.query(`update public.inventory_cycles set sold_at = $2::date + time '13:00' where id = $1`, [r.cycle_id, iso(soldAgo)]);
       cycles.push({ ...r, b, sold: true });
       continue;

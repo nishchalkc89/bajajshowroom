@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { QueryClient, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { friendly, rpc, supabase } from './supabase';
+import { today as todayIso } from './format';
 
 // ---------------------------------------------------------------- records
 export type Status = 'in_stock' | 'under_repair' | 'ready_for_sale' | 'sold';
@@ -17,12 +18,13 @@ export type Bike = {
   seller_paid: number; expense_total: number; expense_count: number; investment: number;
   sale_id: number | null; invoice_no: string | null; sale_branch_id: number | null; buyer_id: number | null; final_price: number | null; sale_costs: number | null; sale_date: string | null; gross_profit: number | null; net_profit: number | null;
   photo_path: string | null; open_transfer_id: number | null;
+  purchase_due_date: string | null; sale_due_date: string | null; sale_method: string | null;
 };
 export type Payment = Void & { id: number; branch_id: number; amount: number; method: string; paid_on: string; note: string | null; created_by: string; created_at: string };
 export type Category = { id: number; name: string; sort: number; active: boolean; kind?: 'operating' | 'withdrawal' };
 export type BikeExpense = Void & { id: number; cycle_id: number; branch_id: number; category_id: number; amount: number; description: string; supplier: string | null; expense_date: string; receipt_path: string | null; created_by: string; created_at: string };
 export type PriceChange = { id: number; cycle_id: number; branch_id: number; kind: 'purchase' | 'expected' | 'final'; old_price: number | null; new_price: number; reason: string; changed_by: string; changed_at: string };
-export type Sale = { id: number; invoice_no: string; cycle_id: number; branch_id: number; buyer_id: number; price: number; discount: number; final_price: number; sale_costs: number; sale_date: string; payment_method: string; note: string | null; cancelled_at: string | null; cancel_reason: string | null; created_by: string; created_at: string };
+export type Sale = { id: number; invoice_no: string; cycle_id: number; branch_id: number; buyer_id: number; price: number; discount: number; final_price: number; sale_costs: number; sale_date: string; payment_method: string; due_date: string | null; note: string | null; cancelled_at: string | null; cancel_reason: string | null; created_by: string; created_at: string };
 export type Transfer = { id: number; transfer_no: string; cycle_id: number; from_branch_id: number; to_branch_id: number; status: 'pending' | 'approved' | 'in_transit' | 'completed' | 'rejected' | 'cancelled'; transfer_date: string; reason: string; note: string | null; requested_by: string; requested_at: string; approved_at: string | null; dispatched_at: string | null; received_at: string | null; closed_at: string | null; close_reason: string | null };
 export type Doc = { id: number; cycle_id: number; branch_id: number; kind: 'photo' | 'bluebook' | 'seller_id' | 'agreement' | 'other'; name: string; path: string; mime: string | null; size: number | null; archived_at: string | null; created_at: string };
 export type Draft = { id: number; branch_id: number; title: string; data: any; updated_at: string; created_by: string };
@@ -128,6 +130,13 @@ export function useBranches() {
 // ---------------------------------------------------------------- figures
 export const STATUS: Record<Status, string> = { in_stock: 'In Stock', under_repair: 'Under Repair', ready_for_sale: 'Ready for Sale', sold: 'Sold' };
 export const METHODS = ['Cash', 'Bank', 'eSewa', 'Khalti', 'Cheque', 'Other'];
+
+/** How a next-payment date reads: overdue dates in red, today and the next 3 days in amber. */
+export const dueTone = (d: string | null | undefined) => {
+  if (!d) return 'none' as const;
+  const days = Math.round((new Date(`${d}T00:00:00`).getTime() - new Date(`${todayIso()}T00:00:00`).getTime()) / 86400000);
+  return days < 0 ? ('late' as const) : days <= 3 ? ('soon' as const) : ('later' as const);
+};
 export const bikeName = (b: Pick<Bike, 'brand' | 'model'>) => `${b.brand} ${b.model}`;
 export const live = <T extends { voided_at: string | null }>(rows: T[]) => rows.filter((r) => !r.voided_at);
 export const change = (now: number, before: number | null) => (before === null || before === 0 ? null : ((now - before) / Math.abs(before)) * 100);

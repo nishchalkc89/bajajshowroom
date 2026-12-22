@@ -1,17 +1,20 @@
 import { useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowRight, Ban, Banknote, ChartNoAxesColumnIncreasing, CircleCheck, CircleDollarSign, Eye, FileSpreadsheet, FileText, Layers, ListChecks, MoreHorizontal, Motorbike, Pencil, Percent, Phone, Plus, Printer, ShoppingCart, SlidersHorizontal, Tag, User, Wallet } from 'lucide-react';
+import { ArrowRight, Ban, Banknote, CalendarClock, ChartNoAxesColumnIncreasing, CircleCheck, CircleDollarSign, Eye, FileSpreadsheet, FileText, Layers, ListChecks, MoreHorizontal, Motorbike, Pencil, Percent, Phone, Plus, Printer, ShoppingCart, SlidersHorizontal, Tag, User, Wallet, X } from 'lucide-react';
 import { Button, Dialog, Input, Menu, MenuItem, Select } from '@/components/ui';
-import { AddButton, asMoney, BikeCell, bikeMatches, BikeSelect, BranchChip, BranchSelect, Chip, DatePicker, Empty, Field, Grid, matches, MoneyInput, PageHead, Pager, Panel, PeriodPicker, Pick, SearchBox, Stat, Table, useAsk, useDefaultBranch, usePaged } from '@/components/shared';
-import { Invoice, InvoiceDialog, options, PaymentDialog, useInvoice } from '@/components/records';
-import { bikeName, change, live, METHODS, useAction, useBranches, useHeldBikes, useRows, useSoldBikes, type Bike } from '@/lib/data';
+import { AddButton, asMoney, BikeCell, bikeMatches, BikeSelect, BranchChip, BranchSelect, Chip, DatePicker, DueNote, Empty, Field, Grid, matches, MoneyInput, NextDue, PageHead, Pager, Panel, PeriodPicker, Pick, SearchBox, Stat, Table, useAsk, useDefaultBranch, usePaged } from '@/components/shared';
+import { DueDateDialog, Invoice, InvoiceDialog, options, PaymentDialog, useInvoice } from '@/components/records';
+import { bikeName, change, dueTone, live, METHODS, useAction, useBranches, useHeldBikes, useRows, useSoldBikes, type Bike } from '@/lib/data';
 import { previous, usePeriod, within } from '@/lib/period';
 import { date, npr, num, parseMoney, pct, sum, today } from '@/lib/format';
 import { printNode, runExport } from '@/lib/export';
 import { cn } from '@/lib/utils';
 
-const blank = { price: '', discount: '', name: '', phone: '', address: '', method: 'Cash', sale_date: '', received: '', sale_costs: '' };
+type Line = { method: string; amount: string };
+const SPLIT = 'split', PART = 'part';
+const blank = { price: '', discount: '', name: '', phone: '', address: '', method: 'Cash', sale_date: '', sale_costs: '', due_date: '', lines: [] as Line[] };
+const PAY_OPTIONS = [...options(METHODS), { value: SPLIT, label: 'Split (cash + online)' }, { value: PART, label: 'Part payment / Due' }];
 
 export default function Sales() {
   const go = useNavigate();
@@ -32,9 +35,11 @@ export default function Sales() {
   const [done, setDone] = useState<number | null>(null);
   const [view, setView] = useState<number | null>(null);
   const [collect, setCollect] = useState<Bike | null>(null);
+  const [moveDue, setMoveDue] = useState<Bike | null>(null);
   const [costs, setCosts] = useState<{ id: number; value: string } | null>(null);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(Boolean(params.get('due')));
   const [q, setQ] = useState('');
+  const [owing, setOwing] = useState(params.get('due') ? 'due' : 'all');
   const [act, busy] = useAction();
   const paper = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -51,18 +56,27 @@ export default function Sales() {
   const before = prev && soldAll.filter((b) => within(b.sale_date, prev));
   const total = sum(rowsAll, (b) => b.final_price);
   const profit = sum(rowsAll, (b) => b.gross_profit);
-  const source = more ? rowsAll : soldAll;
-  const list = source.filter((b) => !more || bikeMatches(b, q) || matches(q, buyer(b)?.name, buyer(b)?.phone, b.invoice_no)).sort((a, b) => b.sale_date!.localeCompare(a.sale_date!) || b.sale_id! - a.sale_id!);
-  const p = usePaged(list, more ? 15 : 5);
+  const source = owing !== 'all' ? soldAll : more ? rowsAll : soldAll;
+  const list = source.filter((b) => (!more || bikeMatches(b, q) || matches(q, buyer(b)?.name, buyer(b)?.phone, b.invoice_no)) && (owing === 'all' || (due(b) > 0 && (owing === 'due' || dueTone(b.sale_due_date) === 'late')))).sort((a, b) => b.sale_date!.localeCompare(a.sale_date!) || b.sale_id! - a.sale_id!);
+  const p = usePaged(list, more || owing !== 'all' ? 15 : 5);
 
   const price = parseMoney(f.price);
   const discount = parseMoney(f.discount);
+  const custom = f.method === SPLIT || f.method === PART;
+  const received = custom ? sum(f.lines, (l) => parseMoney(l.amount)) : Math.max(price - discount, 0);
+  const left = Math.max(price - discount - received, 0);
+  const pickMethod = (method: string) => setF({ ...f, method, lines: method === SPLIT ? [{ method: 'Cash', amount: '' }, { method: 'eSewa', amount: '' }] : method === PART ? [{ method: 'Cash', amount: '' }] : [] });
+  const line = (i: number, x: Partial<Line>) => setF({ ...f, lines: f.lines.map((l, k) => (k === i ? { ...l, ...x } : l)) });
   const reset = () => { setCycle(null); setF({ ...blank, sale_date: today() }); setDone(null); setPart(false); setParams({}, { replace: true }); form.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   const submit = async () => {
     if (!bike) return void toast.error('Select a bike.');
     const under = price - discount < bike.investment;
     if (under && !(await ask({ title: 'Sell below cost?', body: `The investment in this bike is ${npr(bike.investment)}. This sale makes a loss of ${npr(bike.investment - price + discount)}.`, action: 'Sell anyway', danger: true }))) return;
-    const r = await act<{ id: number }>('ml_record_sale', { cycle_id: bike.id, price: f.price, discount: f.discount, method: f.method, sale_date: f.sale_date, sale_costs: part ? f.sale_costs : '', received: part ? f.received : '', buyer: { name: f.name, phone: f.phone, address: f.address } });
+    if (custom && received > price - discount) return void toast.error(`The payments add up to ${npr(received)}, more than the final price.`);
+    if (left > 0 && !f.due_date) return void toast.error(`Choose when the buyer will pay the remaining ${npr(left)}.`);
+    const payments = custom ? f.lines.filter((l) => parseMoney(l.amount) > 0) : [];
+    const pay = custom ? (payments.length ? { payments } : { method: 'Cash', received: '0' }) : { method: f.method };
+    const r = await act<{ id: number }>('ml_record_sale', { cycle_id: bike.id, price: f.price, discount: f.discount, sale_date: f.sale_date, sale_costs: part ? f.sale_costs : '', ...pay, due_date: left > 0 ? f.due_date : '', buyer: { name: f.name, phone: f.phone, address: f.address } });
     if (r) { setDone(r.id); setCycle(null); setF({ ...blank, sale_date: today() }); setPart(false); setParams({}, { replace: true }); }
   };
   const known = () => { const m = people.find((x) => x.phone === f.phone.replace(/[^\d+]/g, '') && x.branch_id === bike?.branch_id); if (m && !f.name) setF({ ...f, name: m.name, address: m.address || '' }); };
@@ -88,9 +102,28 @@ export default function Sales() {
               <Field label="Discount (NPR)" className="self-start sm:col-span-3"><MoneyInput icon={<Tag />} placeholder="0" value={f.discount} onChange={(v) => setF({ ...f, discount: v })} /></Field>
               <Field label="Buyer Name" required className="sm:col-span-5"><Input required icon={<User />} placeholder="Enter buyer's full name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
               <Field label="Contact Number" required className="sm:col-span-4"><Input required icon={<Phone />} inputMode="tel" placeholder="98XXXXXXXX" value={f.phone} onBlur={known} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
-              <Pick label="Payment Method" required className="sm:col-span-3"><Select icon={<Banknote />} value={f.method} onChange={(method) => setF({ ...f, method })} options={options(METHODS)} /></Pick>
+              <Pick label="Payment Method" required className="sm:col-span-3"><Select icon={<Banknote />} value={f.method} onChange={pickMethod} options={PAY_OPTIONS} /></Pick>
+              {custom && (
+                <div className="rounded-lg border border-line bg-[#f4f9fe] px-3 py-2.5 sm:col-span-12">
+                  <p className="mb-2 text-[0.95rem] font-semibold text-navy">{f.method === SPLIT ? 'How was it paid? Enter each part.' : 'Amount received now (leave blank if nothing is paid yet)'}</p>
+                  <div className="space-y-2">
+                    {f.lines.map((l, i) => (
+                      <div key={i} className="flex flex-wrap items-center gap-2">
+                        <Select aria-label="Method" className="w-36 bg-white" value={l.method} onChange={(method) => line(i, { method })} options={options(METHODS)} />
+                        <MoneyInput className="w-48 bg-white" placeholder="Amount (NPR)" value={l.amount} onChange={(amount) => line(i, { amount })} />
+                        {f.method === SPLIT && i === f.lines.length - 1 && left > 0 && received > 0 && <button type="button" className="text-[0.88rem] font-semibold text-ocean-3 hover:underline" onClick={() => line(i, { amount: asMoney(parseMoney(l.amount) + left) })}>Put the rest ({num(left)}) here</button>}
+                        {f.lines.length > 1 && <button type="button" aria-label="Remove this payment" className="p-1 text-danger" onClick={() => setF({ ...f, lines: f.lines.filter((_, k) => k !== i) })}><X className="size-4" /></button>}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[0.93rem]">
+                    <button type="button" className="font-semibold text-ocean-3 hover:underline" onClick={() => setF({ ...f, lines: [...f.lines, { method: 'Bank', amount: '' }] })}><Plus className="inline size-4" /> Add another method</button>
+                    <span>Received <b>{npr(received)}</b> of {npr(Math.max(price - discount, 0))}{left > 0 && <> · <b className="text-[#b26a00]">Due {npr(left)}</b></>}</span>
+                  </div>
+                  <NextDue className="mt-2" left={left} from={f.sale_date} who="received" value={f.due_date} onChange={(due_date) => setF({ ...f, due_date })} />
+                </div>
+              )}
               {part && <>
-                <Field label="Amount Received Now" className="sm:col-span-4"><MoneyInput placeholder="Blank = full payment" value={f.received} onChange={(received) => setF({ ...f, received })} /></Field>
                 <Field label="Sale Costs (NPR)" className="sm:col-span-4"><MoneyInput placeholder="Commission, transfer fee…" value={f.sale_costs} onChange={(sale_costs) => setF({ ...f, sale_costs })} /></Field>
                 <Field label="Buyer Address" className="sm:col-span-4"><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
               </>}
@@ -100,15 +133,15 @@ export default function Sales() {
             </form>
           </Panel>
           <Panel icon={<ListChecks />} title={more ? 'All Sales' : 'Recent Sales'} note={more && `· ${date(period.from)} – ${date(period.to)}`} action={<Button variant="outline" className="bg-card" onClick={() => setMore(!more)}>{more ? 'Show recent' : 'View All Sales'} <ArrowRight className="size-5" /></Button>} body="px-2 pt-0 pb-2">
-            {more && <div className="my-3 flex flex-wrap gap-3"><SearchBox className="min-w-56 flex-1" value={q} onChange={setQ} placeholder="Bike, buyer or invoice no." /><PeriodPicker value={period} onChange={setPeriod} /></div>}
+            {more && <div className="my-3 flex flex-wrap gap-3"><SearchBox className="min-w-56 flex-1" value={q} onChange={setQ} placeholder="Bike, buyer or invoice no." /><Select aria-label="Payment" className="w-44 bg-card" value={owing} onChange={setOwing} options={[{ value: 'all', label: 'All Payments' }, { value: 'due', label: 'Balance due (all time)' }, { value: 'late', label: 'Overdue (all time)' }]} /><PeriodPicker value={period} onChange={setPeriod} /></div>}
             <Table dense min="50rem" head={<><th>#</th><th className="pl-12!">Bike (Reg. No.)</th><th>Buyer</th><th className="text-right!">Selling Price (NPR)</th><th className="text-right!">Profit (NPR)</th><th>Payment</th><th>Branch</th><th>Date</th><th>Action</th></>}>
               {p.rows.map((b, i) => (
                 <tr key={b.sale_id}>
                   <td className="font-semibold">{p.start + i + 1}</td><td><BikeCell bike={b} paren /></td><td>{buyer(b)?.name}</td><td className="text-right font-bold">{num(b.final_price)}</td><td className={cn('text-right font-bold', Number(b.gross_profit) < 0 ? 'text-danger' : 'text-[#0b8a3c]')}>{num(b.gross_profit)}</td>
-                  <td>{due(b) > 0 ? <Chip tone="amber" className="rounded-md">Due {num(due(b))}</Chip> : <Chip tone="grey" className="rounded-md bg-[#e6eef7]">{methodOf(b)}</Chip>}</td><td><BranchChip id={b.sale_branch_id} /></td><td className="whitespace-nowrap">{date(b.sale_date)}</td>
+                  <td>{due(b) > 0 ? <><Chip tone={dueTone(b.sale_due_date) === 'late' ? 'red' : 'amber'} className="rounded-md">Due {num(due(b))}</Chip><DueNote left={due(b)} on={b.sale_due_date} className="mt-0.5" /></> : <Chip tone="grey" className="rounded-md bg-[#e6eef7]">{methodOf(b)}</Chip>}</td><td><BranchChip id={b.sale_branch_id} /></td><td className="whitespace-nowrap">{date(b.sale_date)}</td>
                   <td><span className="flex items-center gap-2"><button type="button" aria-label={`View invoice ${b.invoice_no}`} className="p-1" onClick={() => setView(b.sale_id)}><Eye className="size-5" /></button>
                     <Menu trigger={<button type="button" aria-label={`More for ${b.invoice_no}`} className="p-1"><MoreHorizontal className="size-5" /></button>}>
-                      {due(b) > 0 && <MenuItem onSelect={() => setCollect(b)}><Plus /> Receive payment</MenuItem>}
+                      {due(b) > 0 && <><MenuItem onSelect={() => setCollect(b)}><Plus /> Receive payment</MenuItem><MenuItem onSelect={() => setMoveDue(b)}><CalendarClock /> Change next payment date</MenuItem></>}
                       <MenuItem onSelect={() => setView(b.sale_id)}><Printer /> Print invoice</MenuItem><MenuItem onSelect={() => go(`/bikes/${b.id}?tab=payments`)}><Wallet /> Payments &amp; bike</MenuItem>
                       <MenuItem onSelect={() => setCosts({ id: b.sale_id!, value: asMoney(b.sale_costs) })}><Pencil /> Edit sale costs</MenuItem><MenuItem danger onSelect={() => cancelSale(b)}><Ban /> Cancel sale</MenuItem>
                     </Menu></span></td>
@@ -121,12 +154,13 @@ export default function Sales() {
           {more && sales.some((s) => s.cancelled_at && inScope(s.branch_id)) && <Panel icon={<Ban />} title="Cancelled Sales">{sales.filter((s) => s.cancelled_at && inScope(s.branch_id)).map((s) => <p key={s.id} className="flex justify-between border-b border-line py-2 last:border-0"><span>{s.invoice_no} · {s.cancel_reason}</span><span>{npr(s.final_price)} · {date(s.cancelled_at)}</span></p>)}</Panel>}
         </div>
         <Panel icon={<FileText />} title="Sales Invoice" note="(Preview)" action={<Button size="sm" variant="outline" className="h-9 bg-card" onClick={() => (saved ? printNode(paper.current) : toast.info('Record the sale first. The invoice gets its number then.'))}><Printer className="size-5" /> Print / PDF</Button>}>
-          <Invoice ref={paper} d={saved ?? { no: 'INV-XXXX-XXXX', branch: branches.find((b) => b.id === (bike?.branch_id ?? Number(def))), buyer: f.name, contact: f.phone, address: part ? f.address : '', date: f.sale_date, bike, price, discount, received: part && f.received ? parseMoney(f.received) : Math.max(price - discount, 0) }} />
+          <Invoice ref={paper} d={saved ?? { no: 'INV-XXXX-XXXX', branch: branches.find((b) => b.id === (bike?.branch_id ?? Number(def))), buyer: f.name, contact: f.phone, address: part ? f.address : '', date: f.sale_date, bike, price, discount, received, method: custom ? [...new Set(f.lines.filter((l) => parseMoney(l.amount) > 0).map((l) => l.method))].join(' + ') || 'Due' : f.method, due: f.due_date }} />
           {saved && <p role="status" className="mt-3 flex items-center justify-center gap-3 rounded-lg border border-[#2bb98a] bg-[#e4faf0] py-3.5 text-[1.06rem] font-bold text-[#0b5238]"><CircleCheck className="size-7" /> Sale Recorded Successfully!</p>}
         </Panel>
       </div>
       {view && <InvoiceDialog saleId={view} onClose={() => setView(null)} />}
-      {collect && <PaymentDialog title={`Receive payment · ${collect.invoice_no}`} left={due(collect)} fn="ml_add_sale_payment" target={{ sale_id: collect.sale_id! }} onClose={() => setCollect(null)} />}
+      {collect && <PaymentDialog title={`Receive payment · ${collect.invoice_no}`} left={due(collect)} due={collect.sale_due_date} fn="ml_add_sale_payment" target={{ sale_id: collect.sale_id! }} onClose={() => setCollect(null)} />}
+      {moveDue && <DueDateDialog title={`Next payment · ${moveDue.invoice_no}`} left={due(moveDue)} due={moveDue.sale_due_date} target={{ sale_id: moveDue.sale_id! }} onClose={() => setMoveDue(null)} />}
       <Dialog open={Boolean(costs)} onClose={() => setCosts(null)} title="Sale costs" sub="Commission, ownership transfer, delivery. They lower the net profit, not the invoice.">
         {costs && <form onSubmit={async (e) => { e.preventDefault(); if (await act('ml_update_sale', { id: costs.id, sale_costs: costs.value }, 'Sale costs saved')) setCosts(null); }}><Field label="Sale Costs (NPR)"><MoneyInput value={costs.value} onChange={(value) => setCosts({ ...costs, value })} /></Field><div className="mt-5 flex justify-end gap-3"><Button variant="line" onClick={() => setCosts(null)}>Cancel</Button><Button type="submit" busy={busy}>Save</Button></div></form>}
       </Dialog>

@@ -1,11 +1,11 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ChartNoAxesColumnIncreasing, Coins, Info, Layers, MapPin, Motorbike, ShoppingBag, TrendingUp, Wallet, Wrench } from 'lucide-react';
+import { ArrowRight, BellRing, ChartNoAxesColumnIncreasing, Coins, Info, Layers, MapPin, Motorbike, ShoppingBag, TrendingUp, Wallet, Wrench } from 'lucide-react';
 import { Tip } from '@/components/ui';
 import { BikeCell, BranchChip, Card, Delta, Empty, Grid, PeriodPicker, Stat, StatusChip, Table } from '@/components/shared';
 import { Donut, Dot, TrendArea } from '@/components/charts';
 import { BikeMenu } from '@/components/records';
-import { change, useApp, useBranches, useGeneralExpenses, useHeldBikes, useRows, useSoldBikes } from '@/lib/data';
+import { change, dueTone, live, useApp, useBranches, useGeneralExpenses, useHeldBikes, useRows, useSoldBikes } from '@/lib/data';
 import { lastMonths, previous, usePeriod, within } from '@/lib/period';
 import { monthName, npr, num, sum } from '@/lib/format';
 
@@ -50,6 +50,11 @@ export default function Dashboard() {
   const expenses = [...sorted.slice(0, 5), ...(others ? [['Others', others] as [string, number]] : [])].map(([n, value], i) => ({ name: n, value, color: COLORS[i] }));
 
   const recent = [...everything].filter((b) => !b.archived_at && inScope(b.branch_id)).sort((a, b) => b.purchase_date.localeCompare(a.purchase_date) || b.id - a.id).slice(0, 4);
+  const salePaid = live(useRows('sale_payments'));
+  const buyerDues = allSold.map((b) => ({ left: Number(b.final_price) - sum(salePaid.filter((p) => p.sale_id === b.sale_id), (p) => p.amount), on: b.sale_due_date })).filter((d) => d.left > 0);
+  const sellerDues = everything.filter((b) => b.purchase_id && inScope(b.purchase_branch_id) && b.purchase_price > b.seller_paid).map((b) => ({ left: b.purchase_price - b.seller_paid, on: b.purchase_due_date }));
+  const urgent = (rows: { left: number; on: string | null }[]) => { const late = rows.filter((d) => dueTone(d.on) === 'late'); const soon = rows.filter((d) => dueTone(d.on) === 'soon'); return { late: late.length, lateSum: sum(late, (d) => d.left), soon: soon.length, soonSum: sum(soon, (d) => d.left) }; };
+  const fromBuyers = urgent(buyerDues), toSellers = urgent(sellerDues);
   const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', timeZone: 'Asia/Kathmandu' }).format(new Date()));
   const branches = scope === null ? mine : mine.filter((b) => b.id === scope);
 
@@ -63,6 +68,13 @@ export default function Dashboard() {
         <PeriodPicker split value={period} onChange={setPeriod} />
       </div>
 
+      {(fromBuyers.late + fromBuyers.soon + toSellers.late + toSellers.soon > 0) && (
+        <div role="status" className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-[#f3d39b] bg-[#fff7e8] px-4 py-2.5 text-[0.95rem]">
+          <span className="flex items-center gap-2 font-bold text-[#8a5200]"><BellRing className="size-5" /> Payments to follow up</span>
+          {fromBuyers.late + fromBuyers.soon > 0 && <Link to="/sales?due=1" className="hover:underline">From buyers: {fromBuyers.late > 0 && <b className="text-danger">{fromBuyers.late} overdue ({npr(fromBuyers.lateSum)})</b>}{fromBuyers.late > 0 && fromBuyers.soon > 0 && ', '}{fromBuyers.soon > 0 && <b className="text-[#b26a00]">{fromBuyers.soon} due within 3 days ({npr(fromBuyers.soonSum)})</b>} →</Link>}
+          {toSellers.late + toSellers.soon > 0 && <Link to="/purchases?due=1" className="hover:underline">To sellers: {toSellers.late > 0 && <b className="text-danger">{toSellers.late} overdue ({npr(toSellers.lateSum)})</b>}{toSellers.late > 0 && toSellers.soon > 0 && ', '}{toSellers.soon > 0 && <b className="text-[#b26a00]">{toSellers.soon} due within 3 days ({npr(toSellers.soonSum)})</b>} →</Link>}
+        </div>
+      )}
       <Grid cols="sm:grid-cols-2 lg:grid-cols-4" className="mb-3.5">
         <Stat icon={<Motorbike />} tone="mint" value={totalBikes} label="Total Bikes" delta={prev && change(stockOn(period.to), stockOn(prev.to))} tip="Bikes in hand, plus those sold in this period" />
         <Stat dark icon={<Wrench />} value={of('under_repair')} label="Under Reconditioning" />

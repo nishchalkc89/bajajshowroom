@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Bike as BikeIcon, Calendar, ChartNoAxesColumnIncreasing, Check, CircleCheck, Coins, Cpu, FileText, Gauge, Hourglass, IdCard, Image as ImageIcon, LoaderCircle, MapPin, Motorbike, Pencil, Phone, Plus, RectangleEllipsis, Save, Tag, Trash2, User, UsersRound, Wallet, Wrench, X } from 'lucide-react';
 import { Button, Checkbox, Dialog, Input, Select } from '@/components/ui';
-import { BranchSelect, Card, Chip, DatePicker, Field, MoneyInput, PageHead, Panel, Pick, Table, useAsk, useDefaultBranch } from '@/components/shared';
+import { BranchSelect, Card, Chip, DatePicker, Field, NextDue, MoneyInput, PageHead, Panel, Pick, Table, useAsk, useDefaultBranch } from '@/components/shared';
 import { blankExpense, BRANDS, COLOURS, CONDITIONS, DOC_KINDS, ExpenseFields, options, type ExpenseForm } from '@/components/records';
 import { METHODS, useAction, useApp, useBranches, useRows } from '@/lib/data';
 import { IMAGES, IMAGES_PDF, openFile, pickFiles, uploadFile, useFileUrl } from '@/lib/files';
@@ -16,13 +16,13 @@ type Form = {
   seller: { name: string; phone: string; address: string; citizenship_no: string };
   bike: { brand: string; model: string; registration_no: string; engine_no: string; chassis_no: string; year: string; color: string; cc: string; odometer: string; condition: string };
   purchase_date: string; branch_id: string; price: string; method: string; note: string;
-  initial: Pay; payments: Pay[]; expenses: ExpenseForm[]; documents: DocFile[]; expected_price: string;
+  initial: Pay; payments: Pay[]; expenses: ExpenseForm[]; documents: DocFile[]; expected_price: string; due_date: string;
 };
 const blank = (branch: string): Form => ({
   seller: { name: '', phone: '', address: '', citizenship_no: '' },
   bike: { brand: '', model: '', registration_no: '', engine_no: '', chassis_no: '', year: '', color: '', cc: '', odometer: '', condition: 'good' },
   purchase_date: today(), branch_id: branch, price: '', method: 'Cash', note: '',
-  initial: { amount: '', paid_on: today(), method: 'Cash', note: '' }, payments: [], expenses: [], documents: [], expected_price: '',
+  initial: { amount: '', paid_on: today(), method: 'Cash', note: '' }, payments: [], expenses: [], documents: [], expected_price: '', due_date: '',
 });
 const STEPS = ['Bike & Seller Details', 'Purchase & Documents', 'Review & Save'];
 
@@ -96,6 +96,7 @@ export default function AddBike() {
     if (at >= 1) {
       if (f.initial.amount === '') return 'Enter the initial payment. Type 0 if nothing was paid yet.';
       if (paid > price) return 'Payments to the seller are more than the purchase price.';
+      if (paid < price && !f.due_date) return `Choose when the remaining ${npr(price - paid)} will be paid to the seller.`;
     }
     return '';
   };
@@ -112,7 +113,7 @@ export default function AddBike() {
   const save = async () => {
     const p = problem(1);
     if (p) return void toast.error(p);
-    const r = await act<{ cycle_id: number; stock_id: string }>('ml_register_purchase', { ...f, draft_id: draftId, payments: pays });
+    const r = await act<{ cycle_id: number; stock_id: string }>('ml_register_purchase', { ...f, due_date: paid < price ? f.due_date : '', draft_id: draftId, payments: pays });
     if (!r) return;
     toast.success(`Saved as ${r.stock_id}`);
     go(`/bikes/${r.cycle_id}?voucher=1`);
@@ -208,6 +209,8 @@ export default function AddBike() {
                 <Pick label="Payment Method" required><Select value={f.initial.method} onChange={(method) => initial({ method })} options={options(METHODS)} /></Pick>
                 <Field label="Payment Note" optional className="sm:col-span-3"><Input placeholder="e.g. Advance paid at the time of purchase" value={f.initial.note} onChange={(e) => initial({ note: e.target.value })} /></Field>
               </div>
+              {f.initial.amount !== '' && <NextDue className="mt-3" left={price - paid} from={f.purchase_date} value={f.due_date || ''} onChange={(due_date) => set({ due_date })} />}
+              <p className="mt-2 text-[0.88rem] text-slate">Paid part in cash and part online? Enter the cash part above, then use <b>Add Payment</b> below for the online part.</p>
             </Panel>
             <Panel icon={<UsersRound />} title="Seller Payment History" action={<Button size="sm" onClick={() => setPayment({ at: -1, f: { amount: '', paid_on: today(), method: 'Cash', note: '' } })}><Plus className="size-4" /> Add Payment</Button>} body="p-3 pt-0">
               <Table dense min="38rem" head={<><th>#</th><th>Date</th><th>Amount (NPR)</th><th>Payment Method</th><th>Note</th><th>Recorded By</th><th /></>}>
@@ -246,7 +249,7 @@ export default function AddBike() {
         <div className="grid items-start gap-3.5 lg:grid-cols-3">
           <Review icon={<Motorbike />} title="Motorcycle" onEdit={() => setStep(0)} rows={[['Bike', `${f.bike.brand} ${f.bike.model}`], ['Registration No.', f.bike.registration_no.toUpperCase()], ['Engine No.', f.bike.engine_no], ['Chassis No.', f.bike.chassis_no], ['Year', f.bike.year], ['Color', f.bike.color], ['CC', f.bike.cc], ['Odometer', f.bike.odometer && `${num(Number(f.bike.odometer))} km`], ['Condition', <Chip key="c" tone={f.bike.condition === 'good' ? 'mint' : 'amber'}>{CONDITIONS.find((c) => c[0] === f.bike.condition)![1]}</Chip>]]} />
           <Review icon={<User />} title="Seller & Purchase" onEdit={() => setStep(0)} rows={[['Seller', f.seller.name], ['Mobile', f.seller.phone], ['Address', f.seller.address], ['Citizenship No.', f.seller.citizenship_no], ['Branch', `${branchName(Number(f.branch_id))} Branch`], ['Purchase Date', date(f.purchase_date)], ['Payment Method', f.method], ['Photos', photos.length], ['Documents', papers.length]]} />
-          <Review icon={<Coins />} title="Money" onEdit={() => setStep(1)} rows={[['Purchase Price', npr(price)], ['Paid to Seller', npr(paid)], ['Remaining to Seller', npr(price - paid)], ['Reconditioning Cost', npr(repair)], ['Total Investment', <b key="t">{npr(cost)}</b>], ['Expected Selling Price', f.expected_price ? `NPR ${f.expected_price}` : ''], ['Expected Profit', profit === null ? '' : <b key="p" className={profit < 0 ? 'text-danger' : 'text-aqua-ink'}>{npr(profit)}</b>]]} />
+          <Review icon={<Coins />} title="Money" onEdit={() => setStep(1)} rows={[['Purchase Price', npr(price)], ['Paid to Seller', npr(paid)], ['Remaining to Seller', npr(price - paid)], ...(paid < price ? [['Next Payment Date', date(f.due_date)] as [string, string]] : []), ['Reconditioning Cost', npr(repair)], ['Total Investment', <b key="t">{npr(cost)}</b>], ['Expected Selling Price', f.expected_price ? `NPR ${f.expected_price}` : ''], ['Expected Profit', profit === null ? '' : <b key="p" className={profit < 0 ? 'text-danger' : 'text-aqua-ink'}>{npr(profit)}</b>]]} />
         </div>
       )}
 

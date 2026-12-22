@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Calendar, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText, House, MapPin, Plus, Search, Upload } from 'lucide-react';
 import { Button, Dialog, fieldBox, Input, Menu, MenuItem, Popover, Select, Textarea } from './ui';
 import { cn } from '@/lib/utils';
-import { date, initials, isoDay, today } from '@/lib/format';
+import { date, initials, isoDay, npr, today } from '@/lib/format';
 import { makePeriod, periodName, periodRange, PERIODS, type Period } from '@/lib/period';
-import { bikeName, STATUS, useApp, useBranches, type Bike, type Status } from '@/lib/data';
+import { bikeName, dueTone, STATUS, useApp, useBranches, type Bike, type Status } from '@/lib/data';
 import { IMAGES_PDF, openFile, pickFiles, uploadFile, useFileUrl } from '@/lib/files';
 import { runExport, type Sheet } from '@/lib/export';
 
@@ -98,6 +98,34 @@ export const BranchChip = ({ id }: { id: number | null | undefined }) => {
 };
 const TRANSFER = { pending: ['amber', 'Pending Approval'], approved: ['mint', 'Approved'], in_transit: ['blue', 'In Transit'], completed: ['mint', 'Completed'], rejected: ['red', 'Rejected'], cancelled: ['grey', 'Cancelled'] } as const;
 export const TransferChip = ({ status }: { status: keyof typeof TRANSFER }) => <Chip tone={TRANSFER[status][0]} className="min-w-[6.6rem]">{TRANSFER[status][1]}</Chip>;
+const plusDays = (from: string, n: number) => new Date(Date.parse(`${from}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+/** Asked whenever money is left owing: when will the rest be paid? */
+export const NextDue = ({ left, value, onChange, from, who = 'paid', className }: { left: number; value: string; onChange: (d: string) => void; from?: string; who?: string; className?: string }) => {
+  if (left <= 0) return null;
+  const start = from || today();
+  return (
+    <div className={cn('rounded-lg border border-[#f3d39b] bg-[#fff7e8] px-3 py-2.5', className)}>
+      <p className="mb-2 text-[0.95rem] font-semibold text-[#8a5200]">{npr(left)} is still due. When will it be {who}? <span className="text-danger">*</span></p>
+      <div className="flex flex-wrap items-center gap-2">
+        <DatePicker future label="Next payment date" className="w-48 bg-white" value={value} onChange={onChange} />
+        {([[7, '1 week'], [15, '15 days'], [30, '1 month']] as const).map(([n, t]) => (
+          <button key={n} type="button" onClick={() => onChange(plusDays(start, n))} className={cn('rounded-full border px-3 py-1 text-[0.88rem] font-semibold', value === plusDays(start, n) ? 'border-[#12905f] bg-[#12905f] text-white' : 'border-[#e5c48a] bg-white text-[#8a5200] hover:bg-[#fff0d6]')}>{t}</button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/** "Due 40,000 · next Jan 5": the balance and when it is expected. Red once the date has passed. */
+export const DueNote = ({ left, on, className }: { left: number; on: string | null | undefined; className?: string }) => {
+  if (left <= 0) return null;
+  const tone = dueTone(on);
+  return (
+    <span className={cn('block text-[0.84rem] leading-tight whitespace-nowrap', tone === 'late' ? 'font-bold text-danger' : tone === 'soon' ? 'font-semibold text-[#b26a00]' : 'text-slate', className)}>
+      {on ? `${tone === 'late' ? 'Overdue since' : 'Next payment'} ${date(on)}` : 'Next payment date not set'}
+    </span>
+  );
+};
 export const PayChip = ({ paid, total }: { paid: number; total: number }) => <Chip tone={paid >= total ? 'mint' : paid > 0 ? 'amber' : 'red'}>{paid >= total ? 'Paid' : paid > 0 ? 'Partial Paid' : 'Unpaid'}</Chip>;
 
 // ---------------------------------------------------------------- tables
@@ -213,7 +241,7 @@ export const MonthGrid = ({ value, onPick, max }: { value?: string; onPick: (d: 
 export const DatePicker = ({ value, onChange, future, className, label = 'Date' }: { value: string; onChange: (d: string) => void; future?: boolean; className?: string; label?: string }) => {
   const [open, setOpen] = useState(false);
   return (
-    <Popover open={open} onOpenChange={setOpen} trigger={<button type="button" aria-label={`${label}: ${date(value)}`} className={cn(fieldBox, 'flex items-center gap-3 px-3 text-left', className)}><Calendar className="size-[1.2rem] text-ocean-3" />{date(value)}</button>}>
+    <Popover open={open} onOpenChange={setOpen} trigger={<button type="button" aria-label={`${label}: ${date(value)}`} className={cn(fieldBox, 'flex items-center gap-3 px-3 text-left', className)}><Calendar className="size-[1.2rem] text-ocean-3" />{value ? date(value) : <span className="text-slate">Choose a date</span>}</button>}>
       <MonthGrid value={value} max={future ? undefined : today()} onPick={(d) => { onChange(d); setOpen(false); }} />
     </Popover>
   );

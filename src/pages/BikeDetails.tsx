@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Archive, Check, ChartNoAxesColumnIncreasing, ChevronLeft, ChevronRight, Coins, CreditCard, Expand, FileText, History, Layers, LayoutGrid, LoaderCircle, MapPin, MoreHorizontal, Motorbike, Package, Pencil, Percent, Phone, Plus, Printer, Tag, Trash2, TrendingUp, Wrench, Calendar } from 'lucide-react';
+import { Archive, CalendarClock, Check, ChartNoAxesColumnIncreasing, ChevronLeft, ChevronRight, Coins, CreditCard, Expand, FileText, History, Layers, LayoutGrid, LoaderCircle, MapPin, MoreHorizontal, Motorbike, Package, Pencil, Percent, Phone, Plus, Printer, Tag, Trash2, TrendingUp, Wrench, Calendar } from 'lucide-react';
 import { Button, Dialog, Select } from '@/components/ui';
-import { Badge, Card, Chip, Empty, PageHead, Panel, PayChip, Segmented, StatusChip, Table, useAsk, type Tone } from '@/components/shared';
-import { BikeMenu, CONDITIONS, DOC_KINDS, EditBikeDialog, ExpenseDialog, InvoiceDialog, PaymentDialog, useVoid, VoucherDialog } from '@/components/records';
+import { Badge, Card, Chip, DueNote, Empty, PageHead, Panel, PayChip, Segmented, StatusChip, Table, useAsk, type Tone } from '@/components/shared';
+import { BikeMenu, CONDITIONS, DOC_KINDS, DueDateDialog, EditBikeDialog, ExpenseDialog, InvoiceDialog, PaymentDialog, useVoid, VoucherDialog } from '@/components/records';
 import { bikeName, live, STATUS, useAction, useApp, useAudit, useBranches, useRows, type Bike, type BikeExpense, type Payment } from '@/lib/data';
 import { IMAGES, IMAGES_PDF, openFile, pickFiles, uploadFile, useFileUrl } from '@/lib/files';
 import { date, dateTime, money, npr, num, pct, shortDay, sum } from '@/lib/format';
@@ -82,7 +82,7 @@ function Details({ bike, others }: { bike: Bike; others: Bike[] }) {
   const { name } = useBranches();
   const [params, setParams] = useSearchParams();
   const [tab, setTab] = useState(params.get('tab') || 'overview');
-  const [dialog, setDialog] = useState<'edit' | 'expense' | 'pay' | 'collect' | 'invoice' | 'voucher' | null>(params.get('voucher') ? 'voucher' : null);
+  const [dialog, setDialog] = useState<'edit' | 'expense' | 'pay' | 'collect' | 'invoice' | 'voucher' | 'due-out' | 'due-in' | null>(params.get('voucher') ? 'voucher' : null);
   const [editing, setEditing] = useState<BikeExpense | null>(null);
   const [kind, setKind] = useState('bluebook');
   const [up, setUp] = useState(false);
@@ -169,8 +169,8 @@ function Details({ bike, others }: { bike: Bike; others: Bike[] }) {
       {tab === 'expenses' && <Panel className="mb-4" icon={<Wrench />} title="Repair Expenses" action={canCost && <Button size="sm" variant="outline" onClick={() => setDialog('expense')}><Plus className="size-4" /> Add Expense</Button>}>{expenseTable(true)}</Panel>}
       {tab === 'payments' && (
         <div className="mb-4 grid gap-4 lg:grid-cols-2">
-          <Panel icon={<CreditCard />} title="Paid to Seller" action={boughtHere && <span className="flex gap-2"><Button size="sm" variant="line" onClick={() => setDialog('voucher')}><Printer className="size-4" /> Voucher</Button>{owed > 0 && <Button size="sm" onClick={() => setDialog('pay')}><Plus className="size-4" /> Add Payment</Button>}</span>}>{boughtHere ? <><Payments rows={paidOut} kind="purchase_payments" names={names} /><p className="mt-2 rounded-lg bg-aqua-pale py-2 text-center font-bold">Total Paid: {npr(bike.seller_paid)} &nbsp;|&nbsp; Remaining: {npr(owed)}</p></> : <Empty>Seller payments are kept by {name(bike.purchase_branch_id)} branch.</Empty>}</Panel>
-          <Panel icon={<CreditCard />} title="Received from Buyer" note={buyer && `· ${buyer.name}`} action={bike.sale_id && Number(bike.final_price) > collected && <Button size="sm" onClick={() => setDialog('collect')}><Plus className="size-4" /> Add Payment</Button>}>{bike.sale_id ? <><Payments rows={paidIn} kind="sale_payments" names={names} /><p className="mt-2 rounded-lg bg-aqua-pale py-2 text-center font-bold">Received: {npr(collected)} &nbsp;|&nbsp; Outstanding: {npr(Number(bike.final_price) - collected)}</p></> : <Empty>This motorcycle is not sold yet.</Empty>}</Panel>
+          <Panel icon={<CreditCard />} title="Paid to Seller" action={boughtHere && <span className="flex gap-2"><Button size="sm" variant="line" onClick={() => setDialog('voucher')}><Printer className="size-4" /> Voucher</Button>{owed > 0 && <><Button size="sm" variant="line" onClick={() => setDialog('due-out')}><CalendarClock className="size-4" /> Date</Button><Button size="sm" onClick={() => setDialog('pay')}><Plus className="size-4" /> Add Payment</Button></>}</span>}>{boughtHere ? <><Payments rows={paidOut} kind="purchase_payments" names={names} /><p className="mt-2 rounded-lg bg-aqua-pale py-2 text-center font-bold">Total Paid: {npr(bike.seller_paid)} &nbsp;|&nbsp; Remaining: {npr(owed)}<DueNote left={owed} on={bike.purchase_due_date} className="mt-0.5 text-center" /></p></> : <Empty>Seller payments are kept by {name(bike.purchase_branch_id)} branch.</Empty>}</Panel>
+          <Panel icon={<CreditCard />} title="Received from Buyer" note={buyer && `· ${buyer.name}`} action={bike.sale_id && Number(bike.final_price) > collected && <span className="flex gap-2"><Button size="sm" variant="line" onClick={() => setDialog('due-in')}><CalendarClock className="size-4" /> Date</Button><Button size="sm" onClick={() => setDialog('collect')}><Plus className="size-4" /> Add Payment</Button></span>}>{bike.sale_id ? <><Payments rows={paidIn} kind="sale_payments" names={names} /><p className="mt-2 rounded-lg bg-aqua-pale py-2 text-center font-bold">Received: {npr(collected)} &nbsp;|&nbsp; Outstanding: {npr(Number(bike.final_price) - collected)}<DueNote left={Number(bike.final_price) - collected} on={bike.sale_due_date} className="mt-0.5 text-center" /></p></> : <Empty>This motorcycle is not sold yet.</Empty>}</Panel>
         </div>
       )}
       {tab === 'documents' && (
@@ -200,8 +200,10 @@ function Details({ bike, others }: { bike: Bike; others: Bike[] }) {
 
       {dialog === 'edit' && <EditBikeDialog bike={bike} onClose={() => setDialog(null)} />}
       {(dialog === 'expense' || editing) && <ExpenseDialog key={editing?.id} bike={bike} expense={editing || undefined} onClose={() => { setDialog(null); setEditing(null); }} />}
-      {dialog === 'pay' && <PaymentDialog title="Pay seller" left={owed} fn="ml_add_purchase_payment" target={{ purchase_id: bike.purchase_id! }} onClose={() => setDialog(null)} />}
-      {dialog === 'collect' && <PaymentDialog title="Receive payment" left={Number(bike.final_price) - collected} fn="ml_add_sale_payment" target={{ sale_id: bike.sale_id! }} onClose={() => setDialog(null)} />}
+      {dialog === 'pay' && <PaymentDialog title="Pay seller" left={owed} due={bike.purchase_due_date} fn="ml_add_purchase_payment" target={{ purchase_id: bike.purchase_id! }} onClose={() => setDialog(null)} />}
+      {dialog === 'collect' && <PaymentDialog title="Receive payment" left={Number(bike.final_price) - collected} due={bike.sale_due_date} fn="ml_add_sale_payment" target={{ sale_id: bike.sale_id! }} onClose={() => setDialog(null)} />}
+      {dialog === 'due-out' && <DueDateDialog title="Next payment to the seller" left={owed} due={bike.purchase_due_date} target={{ purchase_id: bike.purchase_id! }} onClose={() => setDialog(null)} />}
+      {dialog === 'due-in' && <DueDateDialog title="Next payment from the buyer" left={Number(bike.final_price) - collected} due={bike.sale_due_date} target={{ sale_id: bike.sale_id! }} onClose={() => setDialog(null)} />}
       {dialog === 'invoice' && bike.sale_id && <InvoiceDialog saleId={bike.sale_id} onClose={() => setDialog(null)} />}
       {dialog === 'voucher' && <VoucherDialog bike={bike} onClose={() => setDialog(null)} />}
     </>

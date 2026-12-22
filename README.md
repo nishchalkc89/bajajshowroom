@@ -20,6 +20,10 @@ React, TypeScript, Vite and Tailwind in the browser; Supabase (Postgres, Auth, S
 
 The database starts empty apart from the two branches and the expense categories. No demo records are included.
 
+## Updating the live database
+
+When a new version changes `supabase/setup.sql`, open the Supabase SQL Editor, paste the whole new file and press **Run**. It only adds what is missing and replaces the functions; existing bikes, sales, payments and users stay as they are.
+
 ## Try it on this computer
 
 Needs Node 20 or later. No Supabase account is needed: a local stand-in runs a real Postgres with demo records.

@@ -40,20 +40,25 @@ const buy = (over = {}) => ({
   branch_id: 1, price: '1,45,000', purchase_date: days(-9), method: 'Cash', expected_price: 190000,
   seller: { name: 'Ramesh Thapa', phone: '9841234567', address: 'Dang', citizenship_no: '12-34' },
   bike: { brand: 'Bajaj', model: 'Pulsar 220F', registration_no: 'Lu 45 Pa 1234', engine_no: 'ENG1', chassis_no: 'CHS1', year: 2020, cc: 220, odometer: 21000 },
-  payments: [{ amount: 50000, paid_on: days(-9), method: 'Cash', note: 'Advance' }], ...over,
+  payments: [{ amount: 50000, paid_on: days(-9), method: 'Cash', note: 'Advance' }], due_date: days(5), ...over,
 });
 const p1 = await G('ml_register_purchase', buy());
 ok(p1.stock_id === `GH-${days(0).slice(0, 4)}-0001`, 'stock ID', p1.stock_id);
 const bike = async (who, id) => (await select(db, who, 'bike_overview', q({ id })))[0];
 let b = await bike(gh, p1.cycle_id);
 ok(b.purchase_price === 145000 && b.seller_paid === 50000 && b.investment === 145000 && b.status === 'in_stock', 'purchase saved with advance');
+ok(b.purchase_due_date === days(5), 'the next payment date to the seller is saved', b.purchase_due_date);
+await refuses('a balance left with the seller needs a next payment date', () => G('ml_register_purchase', buy({ due_date: null, bike: { brand: 'B', model: 'M', registration_no: 'Lu 3 Pa 3' } })), /next payment date/);
 await refuses('same registration (spaced differently) cannot be in stock twice', () => G('ml_register_purchase', buy({ bike: { ...buy().bike, registration_no: 'LU45PA-1234' } })), /already in inventory/);
 await refuses('same chassis on another registration is refused', () => G('ml_register_purchase', buy({ bike: { ...buy().bike, registration_no: 'Lu 1 Pa 1', engine_no: 'E9' } })), /chassis/);
 await refuses('overpaying the seller is refused', () => G('ml_register_purchase', buy({ bike: { brand: 'B', model: 'M', registration_no: 'Lu 2 Pa 2' }, payments: [{ amount: 200000 }] })), /more than the purchase price/);
 ok((await db.query(`select count(*)::int n from public.bikes`)).rows[0].n === 1, 'a refused purchase leaves nothing behind (one transaction)');
 await refuses('a negative price is refused', () => G('ml_register_purchase', buy({ price: -5 })), /valid amount/);
 await refuses('a future purchase date is refused', () => G('ml_register_purchase', buy({ purchase_date: days(2) })), /future/);
-await G('ml_add_purchase_payment', { purchase_id: b.purchase_id, amount: 45000, method: 'Bank' });
+await refuses('a part payment to the seller needs the next payment date', () => G('ml_add_purchase_payment', { purchase_id: b.purchase_id, amount: 45000, method: 'Bank' }), /next payment date/);
+await refuses('the next payment date cannot be before the payment', () => G('ml_add_purchase_payment', { purchase_id: b.purchase_id, amount: 45000, method: 'Bank', due_date: days(-20) }), /cannot be before/);
+await G('ml_add_purchase_payment', { purchase_id: b.purchase_id, amount: 45000, method: 'Bank', due_date: days(9) });
+ok((await bike(gh, p1.cycle_id)).purchase_due_date === days(9), 'paying part of the balance moves the next payment date');
 await refuses('paying the seller more than the balance is refused', () => G('ml_add_purchase_payment', { purchase_id: b.purchase_id, amount: 50001 }), /50,000 is left/);
 await refuses('purchase price cannot drop below what was paid', () => G('ml_update_purchase', { purchase_id: b.purchase_id, price: 90000, purchase_date: days(-9), reason: 'x' }), /already been paid/);
 
@@ -136,17 +141,29 @@ await refuses('Ghorahi can no longer change the bike', () => G('ml_set_price', {
 // --- sale
 await T('ml_set_bike_status', { cycle_id: p1.cycle_id, status: 'ready_for_sale' });
 await refuses('receiving more than the price is refused', () => T('ml_record_sale', { cycle_id: p1.cycle_id, price: 190000, received: 190001, buyer: { name: 'Bikash', phone: '9811111111' } }), /more than the final/);
-const s1 = await T('ml_record_sale', { cycle_id: p1.cycle_id, price: 195000, discount: 5000, sale_costs: 2000, received: 100000, buyer: { name: 'Bikash', phone: '9811111111' }, method: 'Cash' });
+const s1 = await T('ml_record_sale', { cycle_id: p1.cycle_id, price: 195000, discount: 5000, sale_costs: 2000, received: 100000, due_date: days(7), buyer: { name: 'Bikash', phone: '9811111111' }, method: 'Cash' });
 b = await bike(tu, p1.cycle_id);
 ok(b.status === 'sold' && b.final_price === 190000 && b.gross_profit === 23000 && b.net_profit === 21000, 'gross profit 23,000 and net 21,000', `${b.gross_profit} / ${b.net_profit}`);
 await refuses('selling twice is refused', () => T('ml_record_sale', { cycle_id: p1.cycle_id, price: 190000, buyer: { name: 'C', phone: '9811111112' } }), /already sold/);
-await T('ml_add_sale_payment', { sale_id: s1.id, amount: 60000 });
+ok(b.sale_due_date === days(7), 'the next payment date from the buyer is saved');
+await T('ml_add_sale_payment', { sale_id: s1.id, amount: 60000, due_date: days(14) });
+ok((await bike(tu, p1.cycle_id)).sale_due_date === days(14), 'a part payment from the buyer moves the next payment date');
 await refuses('collecting more than the balance is refused', () => T('ml_add_sale_payment', { sale_id: s1.id, amount: 30001 }), /30,000 is outstanding/);
+await refuses('another branch cannot move the date', () => G('ml_set_due_date', { sale_id: s1.id, due_date: days(30) }), /not found/);
+await T('ml_set_due_date', { sale_id: s1.id, due_date: days(30) });
+ok((await bike(tu, p1.cycle_id)).sale_due_date === days(30), 'the next payment date can be moved without a payment');
+await T('ml_add_sale_payment', { sale_id: s1.id, amount: 20000, due_date: days(20) });
+await T('ml_add_sale_payment', { sale_id: s1.id, amount: 10000 });
+ok((await bike(tu, p1.cycle_id)).sale_due_date === null, 'paying off the balance clears the next payment date');
 await refuses('an admin cannot change costs after the sale', () => T('ml_save_bike_expense', { cycle_id: p1.cycle_id, category_id: 1, amount: 5, description: 'late' }), /Only the owner/);
 await T('ml_cancel_sale', { id: s1.id, reason: 'Buyer backed out' });
 b = await bike(tu, p1.cycle_id);
 ok(b.status === 'ready_for_sale' && b.sale_id === null && (await select(db, tu, 'sale_payments')).every((x) => x.voided_at), 'a cancelled sale returns the bike and voids its payments');
-const s2 = await T('ml_record_sale', { cycle_id: p1.cycle_id, price: 190000, buyer: { name: 'Bikash', phone: '9811111111' } });
+await refuses('selling with a balance needs the next payment date', () => T('ml_record_sale', { cycle_id: p1.cycle_id, price: 190000, received: 1000, buyer: { name: 'Bikash', phone: '9811111111' } }), /next payment date/);
+await refuses('split payments cannot add up to more than the price', () => T('ml_record_sale', { cycle_id: p1.cycle_id, price: 190000, payments: [{ amount: 100000, method: 'Cash' }, { amount: 90001, method: 'eSewa' }], buyer: { name: 'Bikash', phone: '9811111111' } }), /more than the final/);
+const s2 = await T('ml_record_sale', { cycle_id: p1.cycle_id, price: 190000, payments: [{ amount: '1,00,000', method: 'Cash' }, { amount: '90,000', method: 'eSewa' }], buyer: { name: 'Bikash', phone: '9811111111' } });
+{ const s = (await select(db, tu, 'sales')).find((x) => x.id === s2.id); const pays = (await select(db, tu, 'sale_payments')).filter((x) => x.sale_id === s2.id);
+  ok(s.payment_method === 'Cash + eSewa' && s.due_date === null && pays.length === 2 && pays.map((x) => x.method).join() === 'Cash,eSewa', 'half cash, half online is saved as two payments', s.payment_method); }
 ok(s2.invoice_no.endsWith('0002') && (await select(db, tu, 'sales')).length === 2, 'resold under a new invoice, the old one is kept', s2.invoice_no);
 
 // --- buy it back

@@ -2,7 +2,8 @@ import { forwardRef, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Archive, ArchiveRestore, ArrowLeftRight, CircleCheck, ClipboardCheck, Eye, MoreVertical, PackageCheck, Pencil, Printer, ReceiptText, ScrollText, Tag, Warehouse, Wrench } from 'lucide-react';
 import { Button, Dialog, Input, Menu, MenuItem, Select, Textarea } from './ui';
-import { asMoney, DatePicker, Field, Logo, MoneyInput, Pick, ReceiptInput, useAsk } from './shared';
+import { asMoney, DatePicker, Field, Logo, MoneyInput, NextDue, Pick, ReceiptInput, useAsk } from './shared';
+import { toast } from 'sonner';
 import { bikeName, live, METHODS, useAction, useApp, useBranches, useRows, type Bike, type BikeExpense, type Branch, type Payment } from '@/lib/data';
 import { date, npr, num, parseMoney, sum, today } from '@/lib/format';
 import { printNode } from '@/lib/export';
@@ -14,7 +15,7 @@ export const DOC_KINDS = [['bluebook', 'Bluebook (Ownership)'], ['seller_id', 'S
 export const options = (a: readonly string[]) => a.map((v) => ({ value: v, label: v }));
 
 // ---------------------------------------------------------------- printable papers
-export type InvoiceData = { no: string; branch?: Branch; buyer: string; contact: string; address?: string | null; date: string; bike?: Pick<Bike, 'brand' | 'model' | 'registration_no' | 'engine_no' | 'chassis_no'>; price: number; discount: number; received: number; method?: string };
+export type InvoiceData = { no: string; branch?: Branch; buyer: string; contact: string; address?: string | null; date: string; bike?: Pick<Bike, 'brand' | 'model' | 'registration_no' | 'engine_no' | 'chassis_no'>; price: number; discount: number; received: number; method?: string; due?: string | null };
 const Lines = ({ rows }: { rows: [string, ReactNode][] }) => <dl className="space-y-1 text-[0.94rem]">{rows.map(([k, v]) => <div key={k} className="flex"><dt className="w-21 shrink-0">{k}</dt><span className="w-4 shrink-0">:</span><dd className="min-w-0 break-words text-navy">{v || '—'}</dd></div>)}</dl>;
 const Band = ({ label, value, tone }: { label: string; value: string; tone: string }) => <div className={`mt-1.5 flex justify-between gap-3 rounded-md px-5 py-2.5 text-[1.04rem] font-bold ${tone}`}><span>{label}</span><span>{value}</span></div>;
 const PaperHead = ({ kind, no, branch }: { kind: string; no: string; branch?: Branch }) => {
@@ -47,6 +48,7 @@ export const Invoice = forwardRef<HTMLDivElement, { d: InvoiceData; children?: R
       </div>
       {d.discount > 0 && <div className="flex justify-between border-b border-line px-3 py-2 text-[0.95rem]"><span className="pl-10">Discount</span><span>- {num(d.discount)}</span></div>}
       <div className="pt-1.5"><Band label="Total Amount" value={npr(total)} tone="bg-[#dcebfb]" /><Band label="Amount Received" value={npr(d.received)} tone="bg-[#d3f8e6]" />{total - d.received > 0 && <Band label="Balance Due" value={npr(total - d.received)} tone="bg-[#fff0d6]" />}</div>
+      {(d.method || (total - d.received > 0 && d.due)) && <div className="flex flex-wrap justify-between gap-x-4 px-1 pt-2 text-[0.9rem] text-navy">{d.method && <span>Paid by: <b>{d.method}</b></span>}{total - d.received > 0 && d.due && <span>Next payment date: <b>{date(d.due)}</b></span>}</div>}
       {s?.invoice_note && <p className="pt-3 text-center text-[0.86rem] text-slate">{s.invoice_note}</p>}
       {children}
     </div>
@@ -59,7 +61,7 @@ export const useInvoice = (saleId: number | null | undefined): InvoiceData | nul
   const buyer = useRows('people').find((p) => p.id === sale?.buyer_id);
   const paid = sum(live(useRows('sale_payments')).filter((p) => p.sale_id === saleId), (p) => p.amount);
   const branch = useRows('branches').find((b) => b.id === sale?.branch_id);
-  return sale ? { no: sale.invoice_no, branch, buyer: buyer?.name || '', contact: buyer?.phone || '', address: buyer?.address, date: sale.sale_date, bike, price: sale.price, discount: sale.discount, received: paid, method: sale.payment_method } : null;
+  return sale ? { no: sale.invoice_no, branch, buyer: buyer?.name || '', contact: buyer?.phone || '', address: buyer?.address, date: sale.sale_date, bike, price: sale.price, discount: sale.discount, received: paid, method: sale.payment_method, due: sale.due_date } : null;
 };
 const PaperDialog = ({ title, onClose, children, paper }: { title: string; onClose: () => void; children: ReactNode; paper: React.RefObject<HTMLDivElement | null> }) => (
   <Dialog open onClose={onClose} title={title}>
@@ -87,6 +89,7 @@ export function VoucherDialog({ bike, onClose }: { bike: Bike; onClose: () => vo
         {pays.map((p) => <div key={p.id} className="flex justify-between border-b border-line px-3 py-2 text-[0.94rem]"><span>{date(p.paid_on)} · {p.method}{p.note && ` · ${p.note}`}</span><span>{num(p.amount)}</span></div>)}
         {!pays.length && <p className="px-3 py-2 text-slate">No payment made yet</p>}
         <Band label="Purchase Price" value={npr(bike.purchase_price)} tone="bg-[#dcebfb]" /><Band label="Paid" value={npr(paid)} tone="bg-[#d3f8e6]" /><Band label="Remaining" value={npr(bike.purchase_price - paid)} tone="bg-[#fff0d6]" />
+        {bike.purchase_price - paid > 0 && bike.purchase_due_date && <p className="px-1 pt-2 text-right text-[0.9rem] text-navy">Next payment date: <b>{date(bike.purchase_due_date)}</b></p>}
         <div className="mt-14 flex justify-between text-[0.9rem]">{['Seller signature', 'Authorised signature'].map((t) => <span key={t} className="w-44 border-t border-ink pt-1 text-center">{t}</span>)}</div>
       </div>
     </PaperDialog>
@@ -124,19 +127,35 @@ export function ExpenseDialog({ bike, expense, onClose }: { bike: Bike; expense?
   );
 }
 
-export function PaymentDialog({ title, left, fn, target, onClose }: { title: string; left: number; fn: 'ml_add_purchase_payment' | 'ml_add_sale_payment' | 'ml_add_general_payment'; target: Record<string, number>; onClose: () => void }) {
-  const [f, setF] = useState({ amount: asMoney(left), method: 'Cash', paid_on: today(), note: '' });
+export function PaymentDialog({ title, left, fn, target, due, onClose }: { title: string; left: number; fn: 'ml_add_purchase_payment' | 'ml_add_sale_payment' | 'ml_add_general_payment'; target: Record<string, number>; due?: string | null; onClose: () => void }) {
+  const [f, setF] = useState({ amount: asMoney(left), method: 'Cash', paid_on: today(), note: '', due_date: due ?? '' });
+  const still = fn !== 'ml_add_general_payment' ? left - parseMoney(f.amount) : 0;
   const [act, busy] = useAction();
   return (
-    <Dialog open onClose={onClose} title={title} sub={`Outstanding: ${npr(left)}`}>
-      <form onSubmit={async (e) => { e.preventDefault(); if (await act(fn, { ...f, ...target }, 'Payment recorded')) onClose(); }}>
+    <Dialog open onClose={onClose} title={title} sub={`Outstanding: ${npr(left)}${due ? ` · next payment date ${date(due)}` : ''}`}>
+      <form onSubmit={async (e) => { e.preventDefault(); if (still > 0 && !f.due_date) return void toast.error(`Choose when the remaining ${npr(still)} will be paid.`); if (await act(fn, { ...f, due_date: still > 0 ? f.due_date : '', ...target }, 'Payment recorded')) onClose(); }}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Amount (NPR)" required><MoneyInput value={f.amount} onChange={(amount) => setF({ ...f, amount })} /></Field>
           <Pick label="Payment Method" required><Select value={f.method} onChange={(method) => setF({ ...f, method })} options={options(METHODS)} /></Pick>
           <Pick label="Payment Date" required><DatePicker value={f.paid_on} onChange={(paid_on) => setF({ ...f, paid_on })} /></Pick>
           <Field label="Note" optional><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+          <NextDue className="sm:col-span-2" left={still} from={f.paid_on} who={fn === 'ml_add_sale_payment' ? 'received' : 'paid'} value={f.due_date} onChange={(due_date) => setF({ ...f, due_date })} />
         </div>
         <Actions onClose={onClose} busy={busy} label="Record payment" />
+      </form>
+    </Dialog>
+  );
+}
+
+export function DueDateDialog({ title, left, due, target, onClose }: { title: string; left: number; due: string | null | undefined; target: Record<string, number>; onClose: () => void }) {
+  const [f, setF] = useState({ due_date: due ?? '', reason: '' });
+  const [act, busy] = useAction();
+  return (
+    <Dialog open onClose={onClose} title={title} sub={`Still due: ${npr(left)}${due ? ` · currently ${date(due)}` : ''}`}>
+      <form onSubmit={async (e) => { e.preventDefault(); if (!f.due_date) return void toast.error('Choose the new date.'); if (await act('ml_set_due_date', { ...f, ...target }, 'Next payment date saved')) onClose(); }}>
+        <NextDue left={left} value={f.due_date} onChange={(due_date) => setF({ ...f, due_date })} />
+        <Field label="Reason" optional className="mt-3"><Input placeholder="e.g. Buyer asked for one more week" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
+        <Actions onClose={onClose} busy={busy} label="Save date" />
       </form>
     </Dialog>
   );
